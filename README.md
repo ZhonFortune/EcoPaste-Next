@@ -1,7 +1,5 @@
 <div align="center">
-  <img src="./public/logo.png" alt="EcoPaste" width="96" height="96" />
-
-# EcoPaste
+# EcoPaste-Next
 
 **A local-first clipboard manager for macOS and Windows.**
 
@@ -18,9 +16,9 @@ English | [简体中文](./README.zh-CN.md)
 
 ## About
 
-EcoPaste is an open-source desktop clipboard manager built with a Rust-first Tauri architecture: durable behavior lives in Rust, while the React frontend focuses on rendering and interaction.
+EcoPaste-Next is an unofficial, independently maintained fork of [EcoPaste](https://github.com/EcoPasteHub/EcoPaste). It is not an official EcoPaste release and is not endorsed by the upstream maintainers.
 
-The app is designed to be fast, lightweight, and maintainable, with local storage, SQLite search, native shortcuts, tray integration, backup support, and a focused cross-platform surface for macOS and Windows.
+It keeps clipboard history on your device and provides search, shortcuts, and backups on macOS and Windows.
 
 ## Features
 
@@ -35,11 +33,10 @@ The app is designed to be fast, lightweight, and maintainable, with local storag
 - Export and import `.ecopastebak` backups, including encrypted backup containers.
 - Keep clipboard data, resources, and settings local to your machine.
 
-## Contributing
+## Getting Started
 
-Development setup, architecture notes, quality checks, and contribution
-expectations live in the [contribution guide](./CONTRIBUTING.md).
+See the [contribution guide](./CONTRIBUTING.md) for prerequisites and how to run the app from source. Installers from the upstream project are not EcoPaste-Next releases.
 
 ## License
 
-EcoPaste is licensed under the [Apache License 2.0](./LICENSE).
+This fork is distributed under the [Apache License 2.0](./LICENSE). The original EcoPaste code retains its upstream copyright and attribution notices, including `Copyright 2026 ayangweb`. The EcoPaste-Next maintainers modified this README for the fork.

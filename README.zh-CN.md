@@ -1,7 +1,5 @@
 <div align="center">
-  <img src="./public/logo.png" alt="EcoPaste" width="96" height="96" />
-
-  # EcoPaste
+  # EcoPaste-Next
 
   **适用于 macOS 与 Windows 的本地优先剪贴板管理器。**
 
@@ -18,9 +16,9 @@
 
 ## 关于
 
-EcoPaste 是一个开源桌面剪贴板管理器，采用 Rust-First 的 Tauri 架构：持久化和系统侧能力优先由 Rust 承担，React 前端专注于界面展示与交互。
+EcoPaste-Next 是 [EcoPaste](https://github.com/EcoPasteHub/EcoPaste) 的非官方独立分叉，由本项目维护者独立维护，并非 EcoPaste 官方版本，也未获上游维护者背书。
 
-EcoPaste 的目标是更快、更轻、更易维护，并提供本地存储、SQLite 搜索、原生快捷键、托盘、备份，以及聚焦 macOS 与 Windows 的跨平台体验。
+它适用于 macOS 与 Windows，将剪贴板历史保存在本机，并提供搜索、快捷键和备份功能。
 
 ## 功能
 
@@ -35,10 +33,10 @@ EcoPaste 的目标是更快、更轻、更易维护，并提供本地存储、SQ
 - 支持导出和导入 `.ecopastebak` 备份，包括加密备份包。
 - 剪贴板数据、资源缓存和设置均保存在本机。
 
-## 参与贡献
+## 快速开始
 
-开发环境、架构说明、质量检查和贡献要求请阅读[贡献指南](./CONTRIBUTING.zh-CN.md)。
+从源码运行所需的环境和命令请参阅[贡献指南](./CONTRIBUTING.zh-CN.md)。上游发布的安装包不是 EcoPaste-Next 的发行版本。
 
 ## 开源协议
 
-EcoPaste 基于 [Apache License 2.0](./LICENSE) 开源。
+本分叉按 [Apache License 2.0](./LICENSE) 分发。原 EcoPaste 代码保留上游版权及归属声明，包括 `Copyright 2026 ayangweb`。本 README 由 EcoPaste-Next 维护者为本分叉修改。
