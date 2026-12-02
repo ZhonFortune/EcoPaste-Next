@@ -21,7 +21,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      pull-requests: read
       actions: read
     outputs:
       commit: ${{ steps.validate.outputs.commit }}
@@ -129,38 +128,31 @@ jobs:
 
           throw new Error(`Timed out waiting for ${[...pending].join(', ')} for ${commit}.`);
           NODE
-      - name: Notes
-        id: notes
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          RELEASE_TAG: ${{ steps.validate.outputs.tag }}
-          RELEASE_COMMIT: ${{ steps.validate.outputs.commit }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OPENAI_BASE_URL: ${{ vars.OPENAI_BASE_URL || secrets.OPENAI_BASE_URL || 'https://api.openai.com/v1' }}
-          OPENAI_MODEL: ${{ vars.OPENAI_MODEL || secrets.OPENAI_MODEL || 'gpt-4.1-mini' }}
-          OPENAI_CHAT_COMPLETIONS_OPTIONS: ${{ vars.OPENAI_CHAT_COMPLETIONS_OPTIONS }}
-        run: node .github/aiGenNotes/generate.mjs
-      - name: Draft
+      - name: Ensure release exists
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_NOTES_FILE: ${{ steps.notes.outputs.path }}
         run: |
           set -euo pipefail
           tag="$GITHUB_REF_NAME"
-          title="${tag,,}"
-          if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" --draft --verify-tag --title "$title" --notes-file "$RELEASE_NOTES_FILE"
-          else
-            if [[ "$(gh release view "$tag" --json isDraft --jq .isDraft)" != true ]]; then
-              echo '::error::This tag already has a published release.'
-              exit 1
-            fi
-            gh release edit "$tag" --title "$title" --notes-file "$RELEASE_NOTES_FILE"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Using existing release for $tag."
+            exit 0
           fi
-          if [[ "$(gh release view "$tag" --json isDraft --jq .isDraft)" != true ]]; then
-            echo '::error::This tag already has a published release.'
+
+          title="${tag,,}"
+          tag_ref="refs/tags/$tag"
+          tag_type="$(git cat-file -t "$tag_ref")"
+          notes_file="$RUNNER_TEMP/release-notes.md"
+          : > "$notes_file"
+          if [[ "$tag_type" == tag ]]; then
+            notes="$(git for-each-ref --format='%(contents)' "$tag_ref")"
+            signature="$(git for-each-ref --format='%(contents:signature)' "$tag_ref")"
+            printf '%s\n' "${notes%"$signature"}" > "$notes_file"
+          fi
+
+          if ! gh release create "$tag" --draft --verify-tag --title "$title" --notes-file "$notes_file" &&
+            ! gh release view "$tag" >/dev/null 2>&1; then
             exit 1
           fi
 
@@ -287,4 +279,11 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - run: gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease=false
+      - name: Publish draft release
+        shell: bash
+        run: |
+          set -euo pipefail
+          is_draft="$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)"
+          if [[ "$is_draft" == true ]]; then
+            gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease=false
+          fi
