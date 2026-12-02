@@ -64,11 +64,11 @@ jobs:
           const config = require('./src-tauri/tauri.conf.json');
           for (const platform of ['windows', 'macos']) {
             const overrides = require(`./src-tauri/tauri.${platform}.conf.json`);
-            if ((overrides.identifier ?? config.identifier) !== 'com.zhonfortune.ecopaste-next' ||
-                (overrides.productName ?? config.productName) !== 'EcoPaste-Next' ||
+            if ((overrides.identifier ?? config.identifier) !== 'com.ayangweb.eco-paste' ||
+                (overrides.productName ?? config.productName) !== 'EcoPaste' ||
                 (overrides.bundle?.createUpdaterArtifacts ?? config.bundle.createUpdaterArtifacts) !== false ||
                 config.plugins?.updater || overrides.plugins?.updater) {
-              throw new Error('Release requires the EcoPaste-Next application identity and disabled Tauri updater.');
+              throw new Error('Release requires the original EcoPaste application identity and disabled Tauri updater.');
             }
           }
           NODE

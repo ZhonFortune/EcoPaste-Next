@@ -1,9 +1,6 @@
 {
   "about": {
-    "checkUpdates": "检查更新",
-    "sponsor": "赞赏支持",
-    "sponsorHint": "如果 EcoPaste 帮到了你，可以给项目一点支持。",
-    "sponsorQrAlt": "赞赏二维码"
+    "checkUpdates": "检查更新"
   },
   "backup": {
     "export": {
@@ -140,16 +137,16 @@
       "about": {
         "checkUpdates": {
           "controlLabel": "检查更新",
-          "description": "检查 EcoPaste 是否有可用的新版本。",
+          "description": "检查 EcoPaste-Next 是否发布了新版本。",
           "title": "检查更新"
         },
         "github": {
           "controlLabel": "打开",
-          "title": "GitHub"
+          "title": "EcoPaste-Next 项目"
         },
-        "sponsor": {
-          "description": "如果 EcoPaste 帮到了你，可以给项目一点支持。",
-          "title": "赞赏支持"
+        "upstream": {
+          "controlLabel": "打开",
+          "title": "原 EcoPaste 项目"
         }
       },
       "actions": {

@@ -35,7 +35,14 @@ EcoPaste-Next 是 [EcoPaste](https://github.com/EcoPasteHub/EcoPaste) 的非官�
 
 ## 快速开始
 
-从源码运行所需的环境和命令请参阅[贡献指南](./CONTRIBUTING.zh-CN.md)。上游发布的安装包不是 EcoPaste-Next 的发行版本。
+请仅从 [EcoPaste-Next Releases](https://github.com/ZhonFortune/EcoPaste-Next/releases) 下载安装包。应用内的「检查更新」只查询本仓库的最新发行版；发现新版本后，请在发行页面手动下载并安装。本项目不使用上游更新服务器或签名密钥。
+
+- **Windows：** 安装包没有 Authenticode 签名。Microsoft Defender SmartScreen 可能提示风险或阻止安装，系统和组织的安全策略仍然有效。
+- **macOS：** 安装包未使用 Developer ID 签名，也未通过 Apple 公证。Gatekeeper 可能阻止打开应用。
+
+EcoPaste-Next 是项目名，安装后的应用仍叫 EcoPaste。保留原应用标识后，应用会使用原 EcoPaste 数据目录，无需手动迁移。请将本版作为替换版本安装，不要与上游版本并行安装。切换版本前建议先备份剪贴板历史。
+
+从源码运行所需的环境和命令请参阅[贡献指南](./CONTRIBUTING.zh-CN.md)。
 
 ## 开源协议
 

@@ -838,9 +838,9 @@ export const preferenceTabs: PreferenceTab[] = [
             keywords: ["github", "source", "repository"],
           },
           {
-            control: { type: "sponsorQr" },
-            id: "about.sponsor",
-            keywords: ["sponsor", "donate", "support"],
+            control: { type: "action" },
+            id: "about.upstream",
+            keywords: ["upstream", "original", "repository"],
           },
         ],
       },

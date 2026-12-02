@@ -24,7 +24,7 @@
         "minHeight": 600,
         "minWidth": 360,
         "skipTaskbar": true,
-        "title": "EcoPaste-Next",
+        "title": "EcoPaste",
         "transparent": true,
         "url": "index.html/#/",
         "visible": false,
@@ -47,7 +47,7 @@
         "description": "EcoPaste history backup",
         "exportedType": {
           "conformsTo": ["public.data"],
-          "identifier": "com.zhonfortune.ecopaste-next.backup"
+          "identifier": "com.ayangweb.eco-paste.backup"
         },
         "ext": ["ecopastebak"],
         "mimeType": "application/vnd.ecopaste.backup",
@@ -65,11 +65,10 @@
     "license": "Apache-2.0",
     "licenseFile": "../LICENSE",
     "resources": ["assets/tray.ico"],
-    "shortDescription": "EcoPaste-Next",
+    "shortDescription": "EcoPaste",
     "targets": ["nsis", "dmg", "app"]
   },
-  "identifier": "com.zhonfortune.ecopaste-next",
-  "mainBinaryName": "EcoPaste-Next",
-  "productName": "EcoPaste-Next",
+  "identifier": "com.ayangweb.eco-paste",
+  "productName": "EcoPaste",
   "version": "../package.json"
 }

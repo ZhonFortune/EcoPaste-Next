@@ -1,9 +1,6 @@
 {
   "about": {
-    "checkUpdates": "Check for updates",
-    "sponsor": "Sponsor",
-    "sponsorHint": "If EcoPaste helps your workflow, you can support the project.",
-    "sponsorQrAlt": "Sponsor QR code"
+    "checkUpdates": "Check for updates"
   },
   "backup": {
     "export": {
@@ -140,16 +137,16 @@
       "about": {
         "checkUpdates": {
           "controlLabel": "Check",
-          "description": "Check whether a new EcoPaste version is available.",
+          "description": "Check for a new release from EcoPaste-Next.",
           "title": "Check for Updates"
         },
         "github": {
           "controlLabel": "Open",
-          "title": "GitHub"
+          "title": "EcoPaste-Next on GitHub"
         },
-        "sponsor": {
-          "description": "If EcoPaste helps your workflow, you can support the project.",
-          "title": "Sponsor"
+        "upstream": {
+          "controlLabel": "Open",
+          "title": "Original EcoPaste Project"
         }
       },
       "actions": {

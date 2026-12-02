@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import { GITHUB_URL } from "@/constants/urls";
+import { GITHUB_URL, UPSTREAM_GITHUB_URL } from "@/constants/urls";
 import { isMac, isWin } from "@/utils/is";
 import type {
   PreferenceOption,
@@ -41,6 +41,9 @@ export function translatePreferenceSetting(
 ) {
   if (setting.id === "about.github" && field === "description") {
     return GITHUB_URL;
+  }
+  if (setting.id === "about.upstream" && field === "description") {
+    return UPSTREAM_GITHUB_URL;
   }
 
   const platformField = resolvePlatformPreferenceField(setting, field);

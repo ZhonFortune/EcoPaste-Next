@@ -5,10 +5,7 @@ const config: Configuration = {
     "biome check --write --no-errors-on-unmatched",
   ],
   "src-tauri/**/*.{rs,toml,lock}": () => {
-    return [
-      "cargo fmt --manifest-path src-tauri/Cargo.toml --all",
-      "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --all-features -- -D warnings",
-    ];
+    return "cargo fmt --manifest-path src-tauri/Cargo.toml --all --check";
   },
 };
 

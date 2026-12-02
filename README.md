@@ -35,7 +35,14 @@ It keeps clipboard history on your device and provides search, shortcuts, and ba
 
 ## Getting Started
 
-See the [contribution guide](./CONTRIBUTING.md) for prerequisites and how to run the app from source. Installers from the upstream project are not EcoPaste-Next releases.
+Download installers only from [EcoPaste-Next Releases](https://github.com/ZhonFortune/EcoPaste-Next/releases). **Check for Updates** looks for the latest release from this repository. If a newer version is available, open its release page to download and install it manually. EcoPaste-Next does not use upstream update servers or signing keys.
+
+- **Windows:** Installers do not have an Authenticode signature. Microsoft Defender SmartScreen may warn or block installation; your security settings and organization policies still apply.
+- **macOS:** Builds do not have a Developer ID signature or Apple notarization. Gatekeeper may prevent them from opening.
+
+EcoPaste-Next is the project name; the installed app is still named EcoPaste. Keeping the original app identifier lets the app use the existing EcoPaste data directory without a manual transfer. Install it as a replacement, not alongside the upstream app. Back up your clipboard history before switching versions.
+
+See the [contribution guide](./CONTRIBUTING.md) to run from source.
 
 ## License
 

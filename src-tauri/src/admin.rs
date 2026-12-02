@@ -18,7 +18,7 @@ use crate::core::{AppError, Result};
 #[cfg(target_os = "windows")]
 const ADMIN_RESTARTED_ARG: &str = "--ecopaste-admin-restarted";
 #[cfg(target_os = "windows")]
-const TASK_NAME: &str = "EcoPasteNextAdmin";
+const TASK_NAME: &str = "EcoPasteAdmin";
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 #[cfg(target_os = "windows")]

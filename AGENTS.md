@@ -147,7 +147,7 @@ cargo test
 - 函数体内少写注释；只解释隐藏约束、反直觉行为或规避原因。
 - 不写历史残留注释，不引用 TODO 阶段号或外部行号。
 - 不做超出当前需求的抽象、兼容垫片或提前优化；React hook / 工具函数遇到真实复杂度再抽象。
-- 提交信息用单行 Conventional Commits，如 `feat:`、`fix:`、`refactor:`、`docs:`。
+- 提交信息使用 Conventional Commits，如 `feat:`、`fix:`、`refactor:`、`docs:`。类型与标题不限制大小写，可附多行正文，正文不限制每行长度。
 - 改 UI 后必须实际操作验证主路径与边界，不只靠类型检查。
 
 ## 外部文档

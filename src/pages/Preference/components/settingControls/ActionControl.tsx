@@ -27,7 +27,7 @@ import {
   type WindowLifecycleSnapshot,
 } from "@/commands";
 import CustomIconButton from "@/components/CustomIconButton";
-import { GITHUB_URL } from "@/constants/urls";
+import { GITHUB_URL, UPSTREAM_GITHUB_URL } from "@/constants/urls";
 import { WINDOW_LABEL } from "@/constants/windows";
 import { resetSettings } from "@/stores/settings";
 import type { ClipboardGroupRecord } from "@/types/clipboard";
@@ -42,6 +42,7 @@ import ControlFrame from "./ControlFrame";
 const BACKUP_EXTENSION = "ecopastebak";
 const ABOUT_CHECK_UPDATES_SETTING_ID = "about.checkUpdates";
 const ABOUT_GITHUB_SETTING_ID = "about.github";
+const ABOUT_UPSTREAM_SETTING_ID = "about.upstream";
 const CLEAN_CACHE_SETTING_ID = "localData.cleanCache";
 const CUSTOM_GROUPS_SETTING_ID = "organizing.customGroups";
 const DATA_DIRECTORY_SETTING_ID = "localData.dataDirectory";
@@ -327,9 +328,16 @@ const ActionControl: FC<ActionControlProps> = (props) => {
       return;
     }
 
-    if (setting.id === ABOUT_GITHUB_SETTING_ID) {
+    if (
+      setting.id === ABOUT_GITHUB_SETTING_ID ||
+      setting.id === ABOUT_UPSTREAM_SETTING_ID
+    ) {
+      const url =
+        setting.id === ABOUT_UPSTREAM_SETTING_ID
+          ? UPSTREAM_GITHUB_URL
+          : GITHUB_URL;
       await runWithKeepalive("open-github", () => {
-        return openExternalUrl(GITHUB_URL);
+        return openExternalUrl(url);
       });
       markActionComplete();
       return;
