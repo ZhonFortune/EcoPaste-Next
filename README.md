@@ -1,7 +1,10 @@
 <div align="center">
-# EcoPaste-Next
+  <img src="./public/logo.png" alt="EcoPaste" width="96" height="96" />
 
-**A local-first clipboard manager for macOS and Windows.**
+# EcoPaste
+
+**A local-first clipboard manager for macOS and Windows.**<br>
+**A community-maintained continuation of [EcoPaste](https://github.com/EcoPasteHub/EcoPaste).**
 
 English | [简体中文](./README.zh-CN.md)
 

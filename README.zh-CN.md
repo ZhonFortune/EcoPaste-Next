@@ -1,7 +1,10 @@
 <div align="center">
-  # EcoPaste-Next
+  <img src="./public/logo.png" alt="EcoPaste" width="96" height="96" />
 
-  **适用于 macOS 与 Windows 的本地优先剪贴板管理器。**
+# EcoPaste
+
+  **适用于 macOS 与 Windows 的本地优先剪贴板管理器。**<br>
+  **本仓库为 [EcoPaste](https://github.com/EcoPasteHub/EcoPaste) 的社区延续版本**
 
   [English](./README.md) | 简体中文
 
