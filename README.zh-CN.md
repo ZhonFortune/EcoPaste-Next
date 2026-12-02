@@ -4,7 +4,7 @@
 # EcoPaste
 
   **适用于 macOS 与 Windows 的本地优先剪贴板管理器。**<br>
-  **本仓库为 [EcoPaste](https://github.com/EcoPasteHub/EcoPaste) 的社区延续版本**
+  **本仓库是 [EcoPaste](https://github.com/EcoPasteHub/EcoPaste) 原 Tauri 版本的社区维护延续版**
 
   [English](./README.md) | 简体中文
 
@@ -19,7 +19,7 @@
 
 ## 关于
 
-EcoPaste-Next 是 [EcoPaste](https://github.com/EcoPasteHub/EcoPaste) 的非官方独立分叉，由本项目维护者独立维护，并非 EcoPaste 官方版本，也未获上游维护者背书。
+EcoPaste-Next 是 [EcoPaste](https://github.com/EcoPasteHub/EcoPaste) 原 Tauri 代码库的非官方社区维护延续版本，并非 EcoPaste 官方版本，也未获上游维护者背书。原作者目前正在使用 Nsgo 框架推进独立的重构工作；本仓库不承接该重构项目。
 
 它适用于 macOS 与 Windows，将剪贴板历史保存在本机，并提供搜索、快捷键和备份功能。
 

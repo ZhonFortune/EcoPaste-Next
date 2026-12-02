@@ -9,8 +9,42 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Detect Changes
+    runs-on: ubuntu-latest
+    outputs:
+      frontend: ${{ steps.filter.outputs.frontend }}
+      rust: ${{ steps.filter.outputs.rust }}
+      release: ${{ steps.filter.outputs.rust }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            frontend:
+              - 'src/**'
+              - 'public/**'
+              - 'index.html'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'tsconfig*.json'
+              - 'vite.config.*'
+              - 'biome.json'
+              - 'uno.config.*'
+              - 'scripts/**'
+              - '.github/workflows/ci.yml'
+            rust:
+              - 'src-tauri/**'
+              - '.github/workflows/ci.yml'
+
   frontend:
     name: Frontend Checks
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -25,9 +59,11 @@ jobs:
 
   backend:
     name: Rust Checks - ${{ matrix.label }}
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
         include:
           - os: macos-latest
@@ -61,22 +97,31 @@ jobs:
         working-directory: src-tauri
 
   build:
-    name: Pre-Build ${{ matrix.target }}
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [frontend, backend]
+    name: Pre-Build ${{ matrix.label }}
+    if: >-
+      always() &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      needs.changes.outputs.release == 'true' &&
+      needs.backend.result == 'success'
+    needs: [changes, backend]
     runs-on: ${{ matrix.os }}
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
         include:
           - os: macos-latest
             target: aarch64-apple-darwin
+            label: MacOS-Apple
           - os: macos-latest
             target: x86_64-apple-darwin
+            label: MacOS-Intel
           - os: windows-latest
             target: x86_64-pc-windows-msvc
+            label: Windows-x64
           - os: windows-latest
             target: aarch64-pc-windows-msvc
+            label: Windows-arm64
     env:
       PLATFORM: ${{ matrix.os }}
     steps:
@@ -93,7 +138,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          shared-key: release-${{ matrix.target }}-${{ github.sha }}
+          shared-key: release-${{ matrix.target }}
           cache-workspace-crates: true
       - name: Build without installer or signing
         run: pnpm tauri build --ci --no-bundle --target ${{ matrix.target }} -- --locked

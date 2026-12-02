@@ -20,6 +20,7 @@
       "**",
       "!**/node_modules",
       "!**/dist",
+      "!**/.dev",
       "!src-tauri/target",
       "!src-tauri/.sqlx",
       "!src-tauri/gen",

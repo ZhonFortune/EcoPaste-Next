@@ -4,7 +4,7 @@
 # EcoPaste
 
 **A local-first clipboard manager for macOS and Windows.**<br>
-**A community-maintained continuation of [EcoPaste](https://github.com/EcoPasteHub/EcoPaste).**
+**A community-maintained continuation of the original Tauri version of [EcoPaste](https://github.com/EcoPasteHub/EcoPaste).**
 
 English | [简体中文](./README.zh-CN.md)
 
@@ -19,7 +19,7 @@ English | [简体中文](./README.zh-CN.md)
 
 ## About
 
-EcoPaste-Next is an unofficial, independently maintained fork of [EcoPaste](https://github.com/EcoPasteHub/EcoPaste). It is not an official EcoPaste release and is not endorsed by the upstream maintainers.
+EcoPaste-Next is an unofficial, community-maintained continuation of the original Tauri-based EcoPaste codebase. It is not an official EcoPaste release, is not endorsed by the upstream maintainers, and does not continue the separate Nsgo-based rewrite that the original author is working on.
 
 It keeps clipboard history on your device and provides search, shortcuts, and backups on macOS and Windows.
 
