@@ -1,0 +1,84 @@
+name: Pre-Build
+
+"on":
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Detect Changes
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.filter.outputs.build }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: dorny/paths-filter@v4.0.3
+        id: filter
+        with:
+          filters: |
+            build:
+              - 'src-tauri/**'
+              - '.github/workflows/ci.yml'
+              - '.github/workflows/pre-build.yml'
+
+  build-macos-apple:
+    name: Pre-Build MacOS-Apple
+    needs: changes
+    if: &build-changed needs.changes.outputs.build == 'true'
+    runs-on: macos-latest
+    env:
+      PLATFORM: macos-latest
+      BUILD_TARGET: aarch64-apple-darwin
+    steps: &pre-build
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@1.96.0
+        with:
+          targets: ${{ env.BUILD_TARGET }}
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          shared-key: release-${{ env.BUILD_TARGET }}
+          cache-workspace-crates: true
+      - name: Build without installer or signing
+        run: pnpm tauri build --ci --no-bundle --target ${{ env.BUILD_TARGET }} -- --locked
+
+  build-macos-intel:
+    name: Pre-Build MacOS-Intel
+    needs: changes
+    if: *build-changed
+    runs-on: macos-latest
+    env:
+      PLATFORM: macos-latest
+      BUILD_TARGET: x86_64-apple-darwin
+    steps: *pre-build
+
+  build-windows-x64:
+    name: Pre-Build Windows-x64
+    needs: changes
+    if: *build-changed
+    runs-on: windows-latest
+    env:
+      PLATFORM: windows-latest
+      BUILD_TARGET: x86_64-pc-windows-msvc
+    steps: *pre-build
+
+  build-windows-arm64:
+    name: Pre-Build Windows-arm64
+    needs: changes
+    if: *build-changed
+    runs-on: windows-latest
+    env:
+      PLATFORM: windows-latest
+      BUILD_TARGET: aarch64-pc-windows-msvc
+    steps: *pre-build

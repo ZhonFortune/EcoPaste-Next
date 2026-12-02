@@ -12,15 +12,17 @@ jobs:
   changes:
     name: Detect Changes
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       frontend: ${{ steps.filter.outputs.frontend }}
       rust: ${{ steps.filter.outputs.rust }}
-      release: ${{ steps.filter.outputs.rust }}
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      - uses: dorny/paths-filter@v3
+      - uses: dorny/paths-filter@v4.0.3
         id: filter
         with:
           filters: |
@@ -57,22 +59,14 @@ jobs:
       - run: pnpm lint
       - run: pnpm tsc
 
-  backend:
-    name: Rust Checks - ${{ matrix.label }}
+  backend-macos:
+    name: Rust Checks - MacOS
     needs: changes
-    if: needs.changes.outputs.rust == 'true'
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - os: macos-latest
-            label: MacOS
-          - os: windows-latest
-            label: Windows
+    if: &rust-changed needs.changes.outputs.rust == 'true'
+    runs-on: macos-latest
     env:
-      PLATFORM: ${{ matrix.os }}
-    steps:
+      PLATFORM: macos-latest
+    steps: &rust-checks
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@1.96.0
         with:
@@ -96,49 +90,11 @@ jobs:
       - run: cargo test --locked --all-targets --all-features
         working-directory: src-tauri
 
-  build:
-    name: Pre-Build ${{ matrix.label }}
-    if: >-
-      always() &&
-      github.event_name == 'push' &&
-      github.ref == 'refs/heads/main' &&
-      needs.changes.outputs.release == 'true' &&
-      needs.backend.result == 'success'
-    needs: [changes, backend]
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            label: MacOS-Apple
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            label: MacOS-Intel
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            label: Windows-x64
-          - os: windows-latest
-            target: aarch64-pc-windows-msvc
-            label: Windows-arm64
+  backend-windows:
+    name: Rust Checks - Windows
+    needs: changes
+    if: *rust-changed
+    runs-on: windows-latest
     env:
-      PLATFORM: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@1.96.0
-        with:
-          targets: ${{ matrix.target }}
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-          shared-key: release-${{ matrix.target }}
-          cache-workspace-crates: true
-      - name: Build without installer or signing
-        run: pnpm tauri build --ci --no-bundle --target ${{ matrix.target }} -- --locked
+      PLATFORM: windows-latest
+    steps: *rust-checks
