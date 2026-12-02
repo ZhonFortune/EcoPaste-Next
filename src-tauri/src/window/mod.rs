@@ -302,7 +302,7 @@ pub fn build_preference_window(app_handle: &AppHandle) -> Result<()> {
     Ok(())
 }
 
-/// 按需创建软件更新窗口。更新流程由 Rust updater 命令驱动，窗口只负责渲染状态。
+/// 按需创建软件更新窗口，用于手动检查并打开新版本的发行页面。
 pub fn build_update_window(app_handle: &AppHandle) -> Result<()> {
     if app_handle.get_webview_window(UPDATE_WINDOW_LABEL).is_some() {
         return Ok(());
@@ -313,7 +313,7 @@ pub fn build_update_window(app_handle: &AppHandle) -> Result<()> {
         UPDATE_WINDOW_LABEL,
         WebviewUrl::App("index.html/#/update".into()),
     )
-    .title("EcoPaste Update")
+    .title(format!("{} Update", app_handle.package_info().name))
     .inner_size(520.0, 230.0)
     .min_inner_size(520.0, 230.0)
     .center()

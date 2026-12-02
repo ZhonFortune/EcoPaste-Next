@@ -25,7 +25,7 @@ jobs:
       commit: ${{ steps.validate.outputs.commit }}
       release-id: ${{ steps.draft.outputs.release-id }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -44,7 +44,6 @@ jobs:
           fi
 
           node <<'NODE'
-          const { createHash } = require('node:crypto');
           const { readFileSync } = require('node:fs');
           const tag = process.env.GITHUB_REF_NAME;
           const label = '[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*';
@@ -63,17 +62,14 @@ jobs:
           }
 
           const config = require('./src-tauri/tauri.conf.json');
-          const publicKey = config.plugins?.updater?.pubkey?.trim() ?? '';
-          const upstreamKeyHash = '83098507d331b35d356810304be87e1524eef078708a01c5329967ef1a534af6';
-          const upstreamUpdater = /releases\.ecopaste\.cn/i;
-          if (config.identifier === 'com.ayangweb.eco-paste' || config.productName === 'EcoPaste' ||
-              upstreamUpdater.test(JSON.stringify(config.plugins?.updater ?? {})) ||
-              upstreamUpdater.test(readFileSync('src-tauri/src/update.rs', 'utf8')) ||
-              createHash('sha256').update(publicKey).digest('hex') === upstreamKeyHash) {
-            throw new Error('Configure the fork application name, identifier, and updater before publishing installers.');
-          }
-          if (config.bundle.createUpdaterArtifacts && !publicKey) {
-            throw new Error('An updater public key is required when generating updater artifacts.');
+          for (const platform of ['windows', 'macos']) {
+            const overrides = require(`./src-tauri/tauri.${platform}.conf.json`);
+            if ((overrides.identifier ?? config.identifier) !== 'com.zhonfortune.ecopaste-next' ||
+                (overrides.productName ?? config.productName) !== 'EcoPaste-Next' ||
+                (overrides.bundle?.createUpdaterArtifacts ?? config.bundle.createUpdaterArtifacts) !== false ||
+                config.plugins?.updater || overrides.plugins?.updater) {
+              throw new Error('Release requires the EcoPaste-Next application identity and disabled Tauri updater.');
+            }
           }
           NODE
 
@@ -117,7 +113,7 @@ jobs:
     env:
       PLATFORM: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           ref: ${{ needs.prepare.outputs.commit }}
           persist-credentials: false
@@ -140,13 +136,13 @@ jobs:
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           args: --ci --target ${{ matrix.target }} -- --locked
           releaseId: ${{ needs.prepare.outputs.release-id }}
           tagName: ${{ github.ref_name }}
           releaseDraft: true
+          uploadUpdaterJson: false
+          uploadUpdaterSignatures: false
           retryAttempts: 3
 
   publish:

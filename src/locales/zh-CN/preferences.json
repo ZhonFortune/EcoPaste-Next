@@ -132,9 +132,6 @@
       "source": {
         "title": "应用过滤"
       },
-      "updates": {
-        "title": "更新"
-      },
       "window": {
         "title": "剪贴板窗口"
       }
@@ -556,29 +553,6 @@
         "excludedApps": {
           "description": "从这些应用复制的内容不会进入历史。",
           "title": "忽略应用"
-        }
-      },
-      "updates": {
-        "autoCheck": {
-          "description": "定期检查 EcoPaste 是否有可用的新版本。",
-          "title": "自动检查更新"
-        },
-        "beta": {
-          "description": "检查更新时同时接收测试版。",
-          "title": "接收测试版更新"
-        },
-        "frequency": {
-          "description": "设置自动检查更新的时间间隔。",
-          "options": {
-            "daily": "每天",
-            "monthly": "每月",
-            "weekly": "每周"
-          },
-          "title": "自动检查频率"
-        },
-        "nightly": {
-          "description": "检查更新时同时接收每日构建版本。",
-          "title": "接收每日构建更新"
         }
       },
       "window": {

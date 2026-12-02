@@ -5,13 +5,13 @@
   "description": "A local-first clipboard manager for macOS and Windows.",
   "author": "ayangweb",
   "license": "Apache-2.0",
-  "homepage": "https://github.com/EcoPasteHub/EcoPaste#readme",
+  "homepage": "https://github.com/ZhonFortune/EcoPaste-Next#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/EcoPasteHub/EcoPaste.git"
+    "url": "git+https://github.com/ZhonFortune/EcoPaste-Next.git"
   },
   "bugs": {
-    "url": "https://github.com/EcoPasteHub/EcoPaste/issues"
+    "url": "https://github.com/ZhonFortune/EcoPaste-Next/issues"
   },
   "type": "module",
   "packageManager": "pnpm@10.33.1",

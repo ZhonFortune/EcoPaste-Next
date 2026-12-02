@@ -24,7 +24,7 @@
         "minHeight": 600,
         "minWidth": 360,
         "skipTaskbar": true,
-        "title": "EcoPaste",
+        "title": "EcoPaste-Next",
         "transparent": true,
         "url": "index.html/#/",
         "visible": false,
@@ -41,13 +41,13 @@
   "bundle": {
     "active": true,
     "copyright": "Copyright 2026 ayangweb",
-    "createUpdaterArtifacts": true,
+    "createUpdaterArtifacts": false,
     "fileAssociations": [
       {
         "description": "EcoPaste history backup",
         "exportedType": {
           "conformsTo": ["public.data"],
-          "identifier": "com.ayangweb.eco-paste.backup"
+          "identifier": "com.zhonfortune.ecopaste-next.backup"
         },
         "ext": ["ecopastebak"],
         "mimeType": "application/vnd.ecopaste.backup",
@@ -65,20 +65,11 @@
     "license": "Apache-2.0",
     "licenseFile": "../LICENSE",
     "resources": ["assets/tray.ico"],
-    "shortDescription": "EcoPaste",
+    "shortDescription": "EcoPaste-Next",
     "targets": ["nsis", "dmg", "app"]
   },
-  "identifier": "com.ayangweb.eco-paste",
-  "plugins": {
-    "updater": {
-      "active": true,
-      "endpoints": ["https://releases.ecopaste.cn/update?channel=stable"],
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDIwMzUzRkJCQUI3NjY4RgpSV1NQWnJlNisxTURBbFE2WWJpUlBJR0x0OXJOclVuUGlVYVhoNjJPZitYN0Q4V05GeW1aU2w0Zwo=",
-      "windows": {
-        "installMode": "passive"
-      }
-    }
-  },
-  "productName": "EcoPaste",
+  "identifier": "com.zhonfortune.ecopaste-next",
+  "mainBinaryName": "EcoPaste-Next",
+  "productName": "EcoPaste-Next",
   "version": "../package.json"
 }

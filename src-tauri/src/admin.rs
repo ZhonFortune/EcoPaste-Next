@@ -18,7 +18,7 @@ use crate::core::{AppError, Result};
 #[cfg(target_os = "windows")]
 const ADMIN_RESTARTED_ARG: &str = "--ecopaste-admin-restarted";
 #[cfg(target_os = "windows")]
-const TASK_NAME: &str = "EcoPasteAdmin";
+const TASK_NAME: &str = "EcoPasteNextAdmin";
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 #[cfg(target_os = "windows")]
@@ -159,34 +159,32 @@ pub fn launch_elevated_current_process() -> Result<()> {
     }
 }
 
-pub fn handle_startup_auto_elevation() {
-    #[cfg(target_os = "windows")]
-    {
-        if cfg!(debug_assertions) {
-            return;
-        }
+#[cfg(target_os = "windows")]
+pub fn handle_startup_auto_elevation(identifier: &str) {
+    if cfg!(debug_assertions) {
+        return;
+    }
 
-        let Ok(configured) = early_run_as_admin_enabled() else {
-            return;
-        };
-        if !configured {
-            return;
-        }
+    let Ok(configured) = early_run_as_admin_enabled(identifier) else {
+        return;
+    };
+    if !configured {
+        return;
+    }
 
-        if is_running_as_admin() {
-            if let Err(err) = create_scheduled_task() {
-                log::warn!("startup admin scheduled task sync failed: {err}");
-            }
-            return;
+    if is_running_as_admin() {
+        if let Err(err) = create_scheduled_task() {
+            log::warn!("startup admin scheduled task sync failed: {err}");
         }
+        return;
+    }
 
-        if has_admin_restart_marker() {
-            return;
-        }
+    if has_admin_restart_marker() {
+        return;
+    }
 
-        if try_launch_elevated_current_process() {
-            std::process::exit(0);
-        }
+    if try_launch_elevated_current_process() {
+        std::process::exit(0);
     }
 }
 
@@ -340,14 +338,12 @@ fn try_launch_with_uac() -> bool {
 }
 
 #[cfg(target_os = "windows")]
-fn early_run_as_admin_enabled() -> Result<bool> {
+fn early_run_as_admin_enabled(identifier: &str) -> Result<bool> {
     let Some(base) = std::env::var_os("LOCALAPPDATA") else {
         return Ok(false);
     };
 
-    let bootstrap = PathBuf::from(base)
-        .join("com.ayangweb.eco-paste")
-        .join(env_dir());
+    let bootstrap = PathBuf::from(base).join(identifier).join(env_dir());
     let data_dir = early_data_dir(&bootstrap)?;
     let settings_path = data_dir.join("config").join(SETTINGS_FILENAME);
     if !settings_path.exists() {

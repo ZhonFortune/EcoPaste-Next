@@ -132,9 +132,6 @@
       "source": {
         "title": "App Filters"
       },
-      "updates": {
-        "title": "Updates"
-      },
       "window": {
         "title": "Clipboard Window"
       }
@@ -556,29 +553,6 @@
         "excludedApps": {
           "description": "Content copied from these apps will not be saved to history.",
           "title": "Ignored Apps"
-        }
-      },
-      "updates": {
-        "autoCheck": {
-          "description": "Periodically check whether a new EcoPaste version is available.",
-          "title": "Automatically Check for Updates"
-        },
-        "beta": {
-          "description": "Receive beta test versions when checking for updates.",
-          "title": "Receive Beta Updates"
-        },
-        "frequency": {
-          "description": "Set how often EcoPaste checks for updates.",
-          "options": {
-            "daily": "Daily",
-            "monthly": "Monthly",
-            "weekly": "Weekly"
-          },
-          "title": "Update Check Frequency"
-        },
-        "nightly": {
-          "description": "Receive nightly versions when checking for updates.",
-          "title": "Receive Nightly Updates"
         }
       },
       "window": {

@@ -13,7 +13,7 @@ jobs:
     name: Frontend Checks
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
@@ -24,16 +24,20 @@ jobs:
       - run: pnpm tsc
 
   backend:
-    name: Rust Checks (${{ matrix.os }})
+    name: Rust Checks - ${{ matrix.label }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        include:
+          - os: macos-latest
+            label: MacOS
+          - os: windows-latest
+            label: Windows
     env:
       PLATFORM: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@1.96.0
         with:
           components: rustfmt, clippy
@@ -57,7 +61,7 @@ jobs:
         working-directory: src-tauri
 
   build:
-    name: Build (${{ matrix.target }})
+    name: Pre-Build ${{ matrix.target }}
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [frontend, backend]
     runs-on: ${{ matrix.os }}
@@ -76,7 +80,7 @@ jobs:
     env:
       PLATFORM: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@1.96.0
         with:
           targets: ${{ matrix.target }}

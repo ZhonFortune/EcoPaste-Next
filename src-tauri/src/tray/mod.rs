@@ -19,12 +19,12 @@ use crate::core::Result;
 use crate::i18n::tray as tray_i18n;
 use crate::i18n::tray::Key;
 use crate::settings::{Language, Settings};
+use crate::update::PROJECT_URL;
 #[cfg(target_os = "windows")]
 use crate::window::CLIPBOARD_WINDOW_LABEL;
 use crate::window::{self, PREFERENCE_WINDOW_LABEL};
 
 const TRAY_ID: &str = "app-tray";
-const GITHUB_URL: &str = "https://github.com/EcoPasteHub/EcoPaste";
 
 const MENU_PREFERENCE: &str = "tray::preference";
 const MENU_TOGGLE_LISTEN: &str = "tray::toggle_listen";
@@ -48,7 +48,7 @@ pub fn init(app: &AppHandle, settings: &Settings) -> Result<()> {
         .icon(icon)
         .icon_as_template(cfg!(target_os = "macos"))
         .show_menu_on_left_click(cfg!(target_os = "macos"))
-        .tooltip(format!("EcoPaste v{version}"))
+        .tooltip(format!("{} v{version}", app.package_info().name))
         .menu(&menu)
         .on_menu_event(|app, event| handle_menu_event(app, event.id().as_ref()))
         .on_tray_icon_event(|tray, event| {
@@ -235,7 +235,7 @@ fn handle_menu_event(app: &AppHandle, id: &str) {
             }
         }
         MENU_OPEN_SOURCE => {
-            if let Err(err) = app.opener().open_url(GITHUB_URL, None::<&str>) {
+            if let Err(err) = app.opener().open_url(PROJECT_URL, None::<&str>) {
                 log::error!("tray open url failed: {err:?}");
             }
         }
