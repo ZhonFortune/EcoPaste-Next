@@ -6,6 +6,9 @@
 //! 图片读取走「PNG 直通优先」：源本身是 PNG 时直取原始字节、从头部解析尺寸（零解码/编码）；
 //! 仅当源是 TIFF/DIB 等非 PNG 时才回退到库的解码 + 重编码 PNG。
 
+#[cfg(target_os = "windows")]
+use std::path::Path;
+
 use clipboard_rs::common::RustImage;
 use clipboard_rs::{Clipboard, ClipboardContext, ContentFormat};
 
@@ -25,9 +28,14 @@ impl ClipboardReader {
         Ok(Self { ctx })
     }
 
+    #[cfg(target_os = "windows")]
+    pub(super) fn has_file_drop(&self) -> bool {
+        self.ctx.has(ContentFormat::Files)
+    }
+
     /// 读取当前剪贴板，按用户配置的内容类型顺序归类为单一载荷。
     ///
-    /// 同一次复制可能同时存在文件、图片、HTML、RTF、纯文本表示；这里只返回第一个启用且可读取的类型。
+    /// 同一次复制可能同时存在多个格式，通常按配置择一；Windows 截图的临时文件属于图片表示。
     pub fn read_with_capture(&self, capture: &Capture) -> Result<Option<ClipboardPayload>> {
         let mut text_payload: Option<Option<TextPayload>> = None;
 
@@ -39,6 +47,15 @@ impl ClipboardReader {
             match kind {
                 CaptureKind::Files => {
                     if let Some(files) = self.read_files()? {
+                        #[cfg(target_os = "windows")]
+                        if capture.image
+                            && is_screen_clip_file_drop(&files)
+                            && self.ctx.has(ContentFormat::Image)
+                        {
+                            if let Some(image) = self.read_image()? {
+                                return Ok(Some(ClipboardPayload::Image(image)));
+                            }
+                        }
                         return Ok(Some(ClipboardPayload::Files(files)));
                     }
                 }
@@ -151,6 +168,37 @@ impl ClipboardReader {
     }
 }
 
+/// Windows 截图工具会在位图之外追加单个 ScreenClip 临时 PNG 的文件引用。
+#[cfg(target_os = "windows")]
+fn is_screen_clip_file_drop(files: &[String]) -> bool {
+    let [file] = files else {
+        return false;
+    };
+
+    let path = Path::new(file);
+    if !path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("png"))
+    {
+        return false;
+    }
+
+    let mut directories = path.iter().rev().skip(1);
+    directories
+        .next()
+        .is_some_and(|directory| directory.eq_ignore_ascii_case("ScreenClip"))
+        && directories
+            .next()
+            .is_some_and(|directory| directory.eq_ignore_ascii_case("TempState"))
+        && directories.next().is_some_and(|package| {
+            package.eq_ignore_ascii_case("MicrosoftWindows.Client.Core_cw5n1h2txyewy")
+                || package.eq_ignore_ascii_case("MicrosoftWindows.Client.CBS_cw5n1h2txyewy")
+        })
+        && directories
+            .next()
+            .is_some_and(|directory| directory.eq_ignore_ascii_case("Packages"))
+}
+
 /// 平台剪贴板里 PNG 的原始格式标识符，用于 `get_buffer` 直取原始字节。
 #[cfg(target_os = "macos")]
 const PNG_FORMAT: &str = "public.png";
@@ -218,6 +266,12 @@ mod tests {
     // 故默认 ignore；本机验证用 `cargo test -- --ignored`。
     use clipboard_rs::{Clipboard, ClipboardContext};
 
+    #[cfg(target_os = "windows")]
+    const SCREEN_CLIP_FILE: &str = r"C:\Users\Example\AppData\Local\Packages\MicrosoftWindows.Client.Core_cw5n1h2txyewy\TempState\ScreenClip\{0BA6EBEA-7CD3-4A72-8432-E96C9F4C3CD0}.png";
+
+    #[cfg(target_os = "windows")]
+    const ORDINARY_PNG_FILE: &str = r"C:\Users\Example\Pictures\ScreenClip\screenshot.png";
+
     /// 用 image crate 生成一张纯色 PNG，取其真实头部字节验证解析。
     fn sample_png(w: u32, h: u32) -> Vec<u8> {
         use std::io::Cursor;
@@ -255,6 +309,72 @@ mod tests {
         assert!(!text_contains_kind(&text, CaptureKind::Html));
         assert!(!text_contains_kind(&text, CaptureKind::Rtf));
         assert!(!text_contains_kind(&text, CaptureKind::Text));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn screen_clip_file_drop_requires_one_png_in_the_windows_package_cache() {
+        assert!(is_screen_clip_file_drop(&[SCREEN_CLIP_FILE.to_owned()]));
+        assert!(is_screen_clip_file_drop(&[SCREEN_CLIP_FILE
+            .replace("Client.Core", "CLIENT.CBS")
+            .to_uppercase(),]));
+        assert!(!is_screen_clip_file_drop(&[ORDINARY_PNG_FILE.to_owned()]));
+        assert!(!is_screen_clip_file_drop(&[
+            SCREEN_CLIP_FILE.replace(".png", ".txt"),
+        ]));
+        assert!(!is_screen_clip_file_drop(&[
+            SCREEN_CLIP_FILE.to_owned(),
+            ORDINARY_PNG_FILE.to_owned(),
+        ]));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    #[ignore = "touches the real system clipboard; run with --ignored on a desktop session"]
+    fn screen_clip_file_drop_keeps_the_same_image_payload() {
+        use clipboard_rs::ClipboardContent;
+
+        let _guard = crate::clipboard::test_lock::serial();
+        let ctx = ClipboardContext::new().unwrap();
+        let reader = ClipboardReader::new().unwrap();
+        let capture = Capture::default();
+        let png = sample_png(12, 34);
+
+        ctx.set(vec![ClipboardContent::Other(
+            PNG_FORMAT.to_owned(),
+            png.clone(),
+        )])
+        .unwrap();
+        let initial = reader.read_with_capture(&capture).unwrap().unwrap();
+        assert!(matches!(&initial, ClipboardPayload::Image(_)));
+
+        ctx.set(vec![
+            ClipboardContent::Other(PNG_FORMAT.to_owned(), png),
+            ClipboardContent::Files(vec![SCREEN_CLIP_FILE.to_owned()]),
+        ])
+        .unwrap();
+        let follow_up = reader.read_with_capture(&capture).unwrap().unwrap();
+        assert_eq!(initial, follow_up);
+
+        let files_only = Capture {
+            image: false,
+            ..Capture::default()
+        };
+        assert_eq!(
+            reader.read_with_capture(&files_only).unwrap(),
+            Some(ClipboardPayload::Files(vec![SCREEN_CLIP_FILE.to_owned()])),
+        );
+
+        ctx.set(vec![
+            ClipboardContent::Other(PNG_FORMAT.to_owned(), sample_png(12, 34)),
+            ClipboardContent::Files(vec![ORDINARY_PNG_FILE.to_owned()]),
+        ])
+        .unwrap();
+        let file = reader.read_with_capture(&capture).unwrap().unwrap();
+        assert_eq!(
+            file,
+            ClipboardPayload::Files(vec![ORDINARY_PNG_FILE.to_owned()]),
+        );
     }
 
     #[test]

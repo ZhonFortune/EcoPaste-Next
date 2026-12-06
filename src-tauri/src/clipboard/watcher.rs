@@ -3,31 +3,45 @@
 //! [`clipboard_rs`] 内部已实现 macOS（`NSPasteboard.changeCount` 轮询）/ Windows
 //! （`AddClipboardFormatListener` → `WM_CLIPBOARDUPDATE`）的平台监听，这里不重复造。
 //!
-//! 线程模型：`ClipboardWatcherContext::start_watch()` 是阻塞调用，故整个监听跑在独立
-//! `std::thread` 上。`ClipboardContext` 等平台句柄**在该线程内构造**，不跨线程移动，
-//! 从而绕开其 `Send` 约束；只有 `Send` 的数据（`AppHandle`、`item`）会被
-//! 投递进 Tauri 异步运行时做 sqlx 入库与事件 emit。
+//! 监听运行在独立线程。Windows 消息循环仅发信号，采集线程可等待截图格式稳定。
+//! 平台剪贴板句柄在实际读取的线程内创建，只有入库数据会被投递进异步运行时。
 
+#[cfg(target_os = "windows")]
+use std::io::{BufRead, BufReader, Cursor, Seek};
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(target_os = "windows")]
+use std::sync::mpsc::{self, SyncSender};
 use std::sync::Arc;
 use std::time::Duration;
+#[cfg(target_os = "windows")]
+use std::time::Instant;
 
 use chrono::Utc;
 use clipboard_rs::{ClipboardHandler, ClipboardWatcher, ClipboardWatcherContext};
 use serde_json::json;
 use sqlx::SqlitePool;
 use tauri::{AppHandle, Emitter, Manager};
+#[cfg(target_os = "windows")]
+use tokio::sync::OnceCell;
+#[cfg(target_os = "windows")]
+use winapi::um::winuser::{GetClipboardOwner, GetClipboardSequenceNumber};
 
 use super::app_store::AppIconStore;
 use super::apps_registry::AppsRegistry;
 use super::guard::WritebackGuard;
 use super::ingest::build_item_with_settings;
+#[cfg(target_os = "windows")]
+use super::payload::{ClipboardPayload, ImagePayload};
 use super::read::ClipboardReader;
 use super::sound;
 use super::source::{self, FrontmostApp};
 use super::storage::ImageStore;
 use crate::db::apps::upsert_app;
+#[cfg(target_os = "windows")]
+use crate::db::items::content_hash;
 use crate::db::items::{upsert_item, UpsertResult};
+#[cfg(target_os = "windows")]
+use crate::db::models::ClipboardKind;
 use crate::db::models::{ClipboardApp, ClipboardItem};
 use crate::settings::SettingsStore;
 
@@ -46,6 +60,17 @@ const CLIPBOARD_READ_RETRY_DELAYS: [Duration; 3] = [
     Duration::from_millis(35),
     Duration::from_millis(75),
 ];
+
+/// 给截图工具留出发布图片和临时文件格式的时间。
+#[cfg(target_os = "windows")]
+const SCREEN_CLIP_SETTLE_DELAY: Duration = Duration::from_millis(1_200);
+
+/// 同一次图片复制的多个通知可能由不同的窗口发布，或携带不同的 PNG 编码。
+#[cfg(target_os = "windows")]
+const IMAGE_REPEAT_WINDOW: Duration = Duration::from_secs(2);
+
+#[cfg(target_os = "windows")]
+const PIXEL_COMPARISON_MAX_BYTES: u64 = 128 * 1024 * 1024;
 
 fn read_with_retry<T, E>(
     retry_delays: &[Duration],
@@ -212,15 +237,6 @@ fn spawn_watch_thread(
     std::thread::Builder::new()
         .name("clipboard-watcher".to_owned())
         .spawn(move || {
-            // 平台剪贴板句柄在本线程内构造，不跨线程移动。
-            let reader = match ClipboardReader::new() {
-                Ok(reader) => reader,
-                Err(err) => {
-                    log::error!("clipboard watcher: failed to create reader: {err}");
-                    return;
-                }
-            };
-
             let mut watcher =
                 match ClipboardWatcherContext::new_with_interval(CLIPBOARD_POLL_INTERVAL) {
                     Ok(watcher) => watcher,
@@ -230,21 +246,69 @@ fn spawn_watch_thread(
                     }
                 };
 
-            watcher.add_handler(ClipboardChangeHandler {
-                reader,
-                app,
-                guard,
-                store,
-                app_icon_store,
-                registry,
-                pause,
-            });
+            let create_handler = move || {
+                let reader = ClipboardReader::new().map_err(|err| {
+                    log::error!("clipboard watcher: failed to create reader: {err}");
+                    err
+                })?;
+                Ok::<_, crate::core::AppError>(ClipboardChangeHandler {
+                    reader,
+                    app,
+                    guard,
+                    store,
+                    app_icon_store,
+                    registry,
+                    pause,
+                    #[cfg(target_os = "windows")]
+                    previous_image: None,
+                    #[cfg(target_os = "windows")]
+                    last_clipboard_sequence: 0,
+                })
+            };
+
+            #[cfg(target_os = "windows")]
+            {
+                let (notify, pending) = mpsc::sync_channel(1);
+                if let Err(err) = std::thread::Builder::new()
+                    .name("clipboard-capture".to_owned())
+                    .spawn(move || {
+                        let Ok(mut handler) = create_handler() else {
+                            return;
+                        };
+                        while pending.recv().is_ok() {
+                            handler.on_clipboard_change();
+                        }
+                    })
+                {
+                    log::error!("clipboard watcher: failed to start capture worker: {err}");
+                    return;
+                }
+                watcher.add_handler(WindowsClipboardSignal(notify));
+            }
+
+            #[cfg(not(target_os = "windows"))]
+            {
+                let Ok(handler) = create_handler() else {
+                    return;
+                };
+                watcher.add_handler(handler);
+            }
 
             log::info!("clipboard watcher started");
             // 阻塞直至进程退出。
             watcher.start_watch();
         })
         .expect("failed to spawn clipboard watcher thread");
+}
+
+#[cfg(target_os = "windows")]
+struct WindowsClipboardSignal(SyncSender<()>);
+
+#[cfg(target_os = "windows")]
+impl ClipboardHandler for WindowsClipboardSignal {
+    fn on_clipboard_change(&mut self) {
+        let _ = self.0.try_send(());
+    }
 }
 
 struct ClipboardChangeHandler {
@@ -255,14 +319,83 @@ struct ClipboardChangeHandler {
     app_icon_store: AppIconStore,
     registry: AppsRegistry,
     pause: WatcherPause,
+    #[cfg(target_os = "windows")]
+    previous_image: Option<RecentImageCapture>,
+    #[cfg(target_os = "windows")]
+    last_clipboard_sequence: u32,
+}
+
+#[cfg(target_os = "windows")]
+struct RecentImageCapture {
+    observed_at: Instant,
+    item: ClipboardItem,
+    /// 重复通知共用一次成功入库，前一次失败时允许后一次重试。
+    persisted: Arc<OnceCell<()>>,
+}
+
+#[cfg(target_os = "windows")]
+impl RecentImageCapture {
+    /// PNG 容器可能变化，先比较文件指纹，只在编码不同的候选图片上解码像素。
+    fn matches_image(&self, store: &ImageStore, image: &ImagePayload, file_name: &str) -> bool {
+        if file_name == self.item.content {
+            return true;
+        }
+
+        if self.item.width != Some(i64::from(image.width))
+            || self.item.height != Some(i64::from(image.height))
+        {
+            return false;
+        }
+
+        let Some(current_pixels) = png_pixel_hash(Cursor::new(&image.bytes)) else {
+            return false;
+        };
+        let Ok(previous_image) = std::fs::File::open(store.origin_path(&self.item.content)) else {
+            return false;
+        };
+
+        png_pixel_hash(BufReader::new(previous_image)) == Some(current_pixels)
+    }
+}
+
+/// 使用统一的 RGBA 像素顺序比较不同编码的 PNG，并限制剪贴板图片解码的内存用量。
+#[cfg(target_os = "windows")]
+fn png_pixel_hash(input: impl BufRead + Seek) -> Option<blake3::Hash> {
+    let mut reader = image::ImageReader::with_format(input, image::ImageFormat::Png);
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(PIXEL_COMPARISON_MAX_BYTES);
+    reader.limits(limits);
+    let pixels = reader.decode().ok()?.into_rgba8();
+
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(&pixels.width().to_le_bytes());
+    hasher.update(&pixels.height().to_le_bytes());
+    hasher.update(pixels.as_raw());
+    Some(hasher.finalize())
 }
 
 impl ClipboardHandler for ClipboardChangeHandler {
     fn on_clipboard_change(&mut self) {
         // 用户从托盘关掉「监听」时直接早退，不读取、不入库、不 emit。
         if self.pause.is_paused() {
+            #[cfg(target_os = "windows")]
+            {
+                self.previous_image = None;
+                self.last_clipboard_sequence = 0;
+            }
             return;
         }
+
+        #[cfg(target_os = "windows")]
+        let observed_at = Instant::now();
+        #[cfg(target_os = "windows")]
+        let mut sequence = unsafe { GetClipboardSequenceNumber() };
+        #[cfg(target_os = "windows")]
+        if sequence != 0 && sequence == self.last_clipboard_sequence {
+            return;
+        }
+        #[cfg(target_os = "windows")]
+        let mut clipboard_owner = unsafe { GetClipboardOwner() };
 
         // **先**抓前台应用：等异步入库再问，前台早就切回我们自己了。
         // 自身写回的事件会在下方 guard 处被丢弃，但 detect 仍会无害地返回我们自己的 bundle id——
@@ -286,6 +419,10 @@ impl ClipboardHandler for ClipboardChangeHandler {
                 })
                 .unwrap_or(false);
             if excluded {
+                #[cfg(target_os = "windows")]
+                {
+                    self.previous_image = None;
+                }
                 return;
             }
         }
@@ -295,6 +432,28 @@ impl ClipboardHandler for ClipboardChangeHandler {
             .try_state::<SettingsStore>()
             .map(|s| s.snapshot())
             .unwrap_or_default();
+
+        #[cfg(target_os = "windows")]
+        let from_screen_clip = source::is_screen_clip_owner(clipboard_owner)
+            || source
+                .as_ref()
+                .is_some_and(|app| source::is_screen_clip_executable(&app.id));
+        #[cfg(target_os = "windows")]
+        if from_screen_clip && settings.clipboard.capture.image && !self.reader.has_file_drop() {
+            std::thread::sleep(SCREEN_CLIP_SETTLE_DELAY);
+            if self.pause.is_paused() {
+                self.previous_image = None;
+                self.last_clipboard_sequence = 0;
+                return;
+            }
+
+            let settled_owner = unsafe { GetClipboardOwner() };
+            if clipboard_owner != settled_owner && !source::is_screen_clip_owner(settled_owner) {
+                return;
+            }
+            clipboard_owner = settled_owner;
+            sequence = unsafe { GetClipboardSequenceNumber() };
+        }
 
         // 同步读取 + 转换（含图片落盘）：拿到 content_hash 才能判定是否为自身写回。
         let payload = match read_with_retry(&CLIPBOARD_READ_RETRY_DELAYS, || {
@@ -308,13 +467,69 @@ impl ClipboardHandler for ClipboardChangeHandler {
             }
         };
 
-        let mut item = match build_item_with_settings(
-            &self.store,
-            &payload,
-            &settings.clipboard.capture,
-            &settings.clipboard.sensitive,
-            settings.clipboard.content.copy_plain,
-        ) {
+        #[cfg(target_os = "windows")]
+        let sequence_after_read = unsafe { GetClipboardSequenceNumber() };
+        #[cfg(target_os = "windows")]
+        if sequence != sequence_after_read && clipboard_owner != unsafe { GetClipboardOwner() } {
+            return;
+        }
+        #[cfg(target_os = "windows")]
+        let sequence_matches_snapshot = sequence != 0 && sequence == sequence_after_read;
+
+        #[cfg(target_os = "windows")]
+        let previous_image = self.previous_image.take();
+        #[cfg(target_os = "windows")]
+        let duplicate = previous_image.and_then(|previous| {
+            let ClipboardPayload::Image(image) = &payload else {
+                return None;
+            };
+            if observed_at.duration_since(previous.observed_at) > IMAGE_REPEAT_WINDOW
+                || settings
+                    .clipboard
+                    .capture
+                    .max_image_bytes()
+                    .is_some_and(|limit| image.bytes.len() as u64 > limit)
+            {
+                return None;
+            }
+
+            let file_name = format!("{}.png", blake3::hash(&image.bytes).to_hex());
+            if !previous.matches_image(&self.store, image, &file_name) {
+                return None;
+            }
+            Some((previous, content_hash(ClipboardKind::Image, &file_name)))
+        });
+
+        let build = || {
+            build_item_with_settings(
+                &self.store,
+                &payload,
+                &settings.clipboard.capture,
+                &settings.clipboard.sensitive,
+                settings.clipboard.content.copy_plain,
+            )
+        };
+        #[cfg(target_os = "windows")]
+        let item_result = match &duplicate {
+            Some((previous, hash)) => {
+                if sequence_matches_snapshot {
+                    self.last_clipboard_sequence = sequence;
+                }
+                if self.guard.should_skip(hash) {
+                    return;
+                }
+                if previous.persisted.initialized() {
+                    self.previous_image = duplicate.map(|(previous, _)| previous);
+                    return;
+                }
+                Ok(Some(previous.item.clone()))
+            }
+            None => build(),
+        };
+        #[cfg(not(target_os = "windows"))]
+        let item_result = build();
+
+        let mut item = match item_result {
             Ok(Some(item)) => item,
             Ok(None) => return,
             Err(err) => {
@@ -323,10 +538,35 @@ impl ClipboardHandler for ClipboardChangeHandler {
             }
         };
 
-        // 自身写回触发的变更：跳过入库，避免回环。
-        if self.guard.should_skip(&item.content_hash) {
+        #[cfg(target_os = "windows")]
+        if sequence_matches_snapshot {
+            self.last_clipboard_sequence = sequence;
+        }
+
+        #[cfg(target_os = "windows")]
+        let check_writeback = duplicate.is_none();
+        #[cfg(not(target_os = "windows"))]
+        let check_writeback = true;
+        if check_writeback && self.guard.should_skip(&item.content_hash) {
             return;
         }
+
+        #[cfg(target_os = "windows")]
+        let image_persistence = if item.kind == ClipboardKind::Image {
+            let recent =
+                duplicate
+                    .map(|(previous, _)| previous)
+                    .unwrap_or_else(|| RecentImageCapture {
+                        observed_at: Instant::now(),
+                        item: item.clone(),
+                        persisted: Arc::new(OnceCell::new()),
+                    });
+            let persisted = Arc::clone(&recent.persisted);
+            self.previous_image = Some(recent);
+            Some(persisted)
+        } else {
+            None
+        };
 
         let source_app =
             source.map(|src| materialize_source(&self.app_icon_store, Some(&self.registry), src));
@@ -337,8 +577,22 @@ impl ClipboardHandler for ClipboardChangeHandler {
         // 入库与 emit 交给异步运行时；只移动 Send 数据，不碰平台句柄。
         let app = self.app.clone();
         tauri::async_runtime::spawn(async move {
-            let pool = app.state::<crate::db::DatabaseState>().pool().await;
-            if let Err(err) = persist_and_notify(&app, &pool, &item, source_app.as_ref()).await {
+            let persist = || async {
+                let pool = app.state::<crate::db::DatabaseState>().pool().await;
+                persist_and_notify(&app, &pool, &item, source_app.as_ref())
+                    .await
+                    .map(|_| ())
+            };
+
+            #[cfg(target_os = "windows")]
+            let result = match image_persistence {
+                Some(persisted) => persisted.get_or_try_init(persist).await.map(|_| ()),
+                None => persist().await,
+            };
+            #[cfg(not(target_os = "windows"))]
+            let result = persist().await;
+
+            if let Err(err) = result {
                 log::error!("clipboard watcher: persist failed: {err}");
             }
         });
@@ -357,6 +611,37 @@ mod tests {
     use crate::db::test_support::memory_pool;
 
     const ZERO_DELAY_RETRIES: [Duration; 3] = [Duration::ZERO; 3];
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn different_png_encodings_have_the_same_pixel_hash() {
+        let rgb = image::RgbImage::from_pixel(2, 2, image::Rgb([20, 40, 60]));
+        let rgba = image::RgbaImage::from_pixel(2, 2, image::Rgba([20, 40, 60, 255]));
+        let mut rgb_png = Cursor::new(Vec::new());
+        let mut rgba_png = Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgb8(rgb)
+            .write_to(&mut rgb_png, image::ImageFormat::Png)
+            .unwrap();
+        image::DynamicImage::ImageRgba8(rgba)
+            .write_to(&mut rgba_png, image::ImageFormat::Png)
+            .unwrap();
+
+        assert_ne!(rgb_png.get_ref(), rgba_png.get_ref());
+        let rgb_hash = png_pixel_hash(Cursor::new(rgb_png.into_inner())).unwrap();
+        let rgba_hash = png_pixel_hash(Cursor::new(rgba_png.into_inner())).unwrap();
+        assert_eq!(rgb_hash, rgba_hash);
+
+        let different = image::RgbImage::from_pixel(2, 2, image::Rgb([20, 41, 60]));
+        let mut different_png = Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgb8(different)
+            .write_to(&mut different_png, image::ImageFormat::Png)
+            .unwrap();
+        assert_ne!(
+            png_pixel_hash(Cursor::new(different_png.into_inner())),
+            Some(rgb_hash),
+        );
+        assert!(png_pixel_hash(Cursor::new(b"invalid PNG")).is_none());
+    }
 
     #[test]
     fn clipboard_read_retry_returns_immediate_success() {
