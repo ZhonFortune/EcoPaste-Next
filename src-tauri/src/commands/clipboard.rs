@@ -398,6 +398,7 @@ pub async fn write_to_clipboard(
 /// macOS 上 panel 会成为 key window，CGEvent ⌘V 若不先 hide 会被 panel 自己吞掉，
 /// hide 后插入 50ms 让 panel 真正 order_out（hide_window 是 run_on_main_thread 异步派发，
 /// 右键菜单触发时主线程仍在处理菜单关闭，不等会出现 ⌘V 早于 hide 完成的竞态）。
+/// Windows 上将 Ctrl+V 投递到窗口线程，排在已派发的隐藏操作之后。
 #[tauri::command]
 pub async fn paste_clipboard_item(
     app: AppHandle,
@@ -421,6 +422,7 @@ pub async fn paste_clipboard_item(
     );
 
     crate::clipboard::write_to_clipboard(&store, guard.inner().as_ref(), &item, write_plain)?;
+    #[cfg(target_os = "macos")]
     mark_item_reused_if_enabled(&app, &pool, &id, item.kind).await?;
 
     if window::is_clipboard_window_pinned() {
@@ -434,11 +436,25 @@ pub async fn paste_clipboard_item(
         log::warn!("hide clipboard window before paste failed: {err:?}");
     }
 
-    // hide / resign 都是 run_on_main_thread 异步派发；不等一拍，simulate_paste 的 ⌘V
-    // 会赶在 panel 真正 order_out / 让出 key 前命中 panel 自己（webview 吞掉）。
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    #[cfg(target_os = "macos")]
+    {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        crate::keystroke::simulate_paste()?;
+    }
 
-    crate::keystroke::simulate_paste()?;
+    #[cfg(target_os = "windows")]
+    {
+        let (send_result, paste_result) = tokio::sync::oneshot::channel();
+        app.run_on_main_thread(move || {
+            let _ = send_result.send(crate::keystroke::simulate_paste());
+        })
+        .map_err(anyhow::Error::from)?;
+        paste_result.await.map_err(anyhow::Error::from)??;
+
+        if let Err(err) = mark_item_reused_if_enabled(&app, &pool, &id, item.kind).await {
+            log::warn!("update clipboard reuse after paste failed: {err}");
+        }
+    }
 
     // 固定窗口下粘贴完把 key 拿回来，让用户继续用键盘 / 列表操作；
     // 再等一拍让 ⌘V 事件被目标 App 消费完，避免 make_key 抢回焦点把按键吞回 panel。
