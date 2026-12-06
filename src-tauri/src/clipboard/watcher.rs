@@ -6,22 +6,19 @@
 //! 监听运行在独立线程。Windows 消息循环仅发信号，采集线程处理最新的剪贴板内容。
 //! 平台剪贴板句柄在实际读取的线程内创建，只有入库数据会被投递进异步运行时。
 
-#[cfg(target_os = "windows")]
 use std::io::{BufRead, BufReader, Cursor, Seek};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(target_os = "windows")]
 use std::sync::mpsc::{self, SyncSender};
 use std::sync::Arc;
-use std::time::Duration;
-#[cfg(target_os = "windows")]
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use chrono::Utc;
 use clipboard_rs::{ClipboardHandler, ClipboardWatcher, ClipboardWatcherContext};
 use serde_json::json;
 use sqlx::SqlitePool;
 use tauri::{AppHandle, Emitter, Manager};
-#[cfg(target_os = "windows")]
 use tokio::sync::OnceCell;
 #[cfg(target_os = "windows")]
 use winapi::um::winuser::{GetClipboardOwner, GetClipboardSequenceNumber};
@@ -30,19 +27,14 @@ use super::app_store::AppIconStore;
 use super::apps_registry::AppsRegistry;
 use super::guard::WritebackGuard;
 use super::ingest::build_item_with_settings;
-#[cfg(target_os = "windows")]
-use super::payload::{ClipboardPayload, ImagePayload};
+use super::payload::ClipboardPayload;
 use super::read::ClipboardReader;
 use super::sound;
 use super::source::{self, FrontmostApp};
 use super::storage::ImageStore;
 use crate::db::apps::upsert_app;
-#[cfg(target_os = "windows")]
-use crate::db::items::content_hash;
 use crate::db::items::{upsert_item, UpsertResult};
-#[cfg(target_os = "windows")]
-use crate::db::models::ClipboardKind;
-use crate::db::models::{ClipboardApp, ClipboardItem};
+use crate::db::models::{ClipboardApp, ClipboardItem, ClipboardKind};
 use crate::settings::SettingsStore;
 
 /// 剪贴板更新事件名。前端监听此事件后增量刷新 / 重新拉取列表。
@@ -62,10 +54,8 @@ const CLIPBOARD_READ_RETRY_DELAYS: [Duration; 3] = [
 ];
 
 /// 同一次图片复制的多个通知可能由不同的窗口发布，或携带不同的 PNG 编码。
-#[cfg(target_os = "windows")]
 const IMAGE_REPEAT_WINDOW: Duration = Duration::from_secs(2);
 
-#[cfg(target_os = "windows")]
 const PIXEL_COMPARISON_MAX_BYTES: u64 = 128 * 1024 * 1024;
 
 fn read_with_retry<T, E>(
@@ -255,7 +245,6 @@ fn spawn_watch_thread(
                     app_icon_store,
                     registry,
                     pause,
-                    #[cfg(target_os = "windows")]
                     previous_image: None,
                     #[cfg(target_os = "windows")]
                     last_clipboard_sequence: 0,
@@ -315,13 +304,11 @@ struct ClipboardChangeHandler {
     app_icon_store: AppIconStore,
     registry: AppsRegistry,
     pause: WatcherPause,
-    #[cfg(target_os = "windows")]
     previous_image: Option<RecentImageCapture>,
     #[cfg(target_os = "windows")]
     last_clipboard_sequence: u32,
 }
 
-#[cfg(target_os = "windows")]
 struct RecentImageCapture {
     observed_at: Instant,
     item: ClipboardItem,
@@ -329,35 +316,89 @@ struct RecentImageCapture {
     persisted: Arc<OnceCell<()>>,
 }
 
-#[cfg(target_os = "windows")]
 impl RecentImageCapture {
-    /// PNG 容器可能变化，先比较文件指纹，只在编码不同的候选图片上解码像素。
-    fn matches_image(&self, store: &ImageStore, image: &ImagePayload, file_name: &str) -> bool {
-        if file_name == self.item.content {
-            return true;
+    /// 兼容图片与文件通知的两种先后顺序，保留最先采集的条目。
+    fn matches(&self, store: &ImageStore, payload: &ClipboardPayload) -> bool {
+        if self.item.kind == ClipboardKind::Image {
+            return matches_captured_image(store, &self.item.content, payload);
         }
 
-        if self.item.width != Some(i64::from(image.width))
-            || self.item.height != Some(i64::from(image.height))
-        {
-            return false;
+        let path = Path::new(&self.item.content);
+        match payload {
+            ClipboardPayload::Image(image) => {
+                if let Some(pixels) = file_pixel_hash(path) {
+                    return png_pixel_hash(Cursor::new(&image.bytes)) == Some(pixels);
+                }
+                false
+            }
+            ClipboardPayload::Files(_) | ClipboardPayload::Text(_) => false,
         }
-
-        let Some(current_pixels) = png_pixel_hash(Cursor::new(&image.bytes)) else {
-            return false;
-        };
-        let Ok(previous_image) = std::fs::File::open(store.origin_path(&self.item.content)) else {
-            return false;
-        };
-
-        png_pixel_hash(BufReader::new(previous_image)) == Some(current_pixels)
     }
 }
 
+/// 识别同一张图的剪贴板位图和单文件表示，限制对外部文件的读取范围。
+fn matches_captured_image(store: &ImageStore, name: &str, payload: &ClipboardPayload) -> bool {
+    let original = store.origin_path(name);
+    let candidate = match payload {
+        ClipboardPayload::Image(image) => {
+            if format!("{}.png", blake3::hash(&image.bytes).to_hex()) == name {
+                return true;
+            }
+            png_pixel_hash(Cursor::new(&image.bytes))
+        }
+        ClipboardPayload::Files(files) => {
+            let [file] = files.as_slice() else {
+                return false;
+            };
+            file_pixel_hash(Path::new(file))
+        }
+        ClipboardPayload::Text(_) => return false,
+    };
+
+    if let (Some(candidate), Ok(original)) = (candidate, std::fs::File::open(original)) {
+        return png_pixel_hash(BufReader::new(original)) == Some(candidate);
+    }
+    false
+}
+
+fn image_file_format(path: &Path) -> Option<image::ImageFormat> {
+    if !path.is_absolute() {
+        return None;
+    }
+
+    #[cfg(target_os = "windows")]
+    if !matches!(
+        path.components().next(),
+        Some(std::path::Component::Prefix(prefix))
+            if matches!(prefix.kind(), std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_))
+    ) {
+        return None;
+    }
+
+    let format = image::ImageFormat::from_path(path).ok()?;
+    matches!(format, image::ImageFormat::Png | image::ImageFormat::Jpeg).then_some(format)
+}
+
+/// 仅比较本地常见图片文件，格式不受支持或读取失败时继续按普通复制处理。
+fn file_pixel_hash(path: &Path) -> Option<blake3::Hash> {
+    let format = image_file_format(path)?;
+    let metadata = path.symlink_metadata().ok()?;
+    if !metadata.is_file() || metadata.len() > PIXEL_COMPARISON_MAX_BYTES {
+        return None;
+    }
+
+    let file = std::fs::File::open(path).ok()?;
+    pixel_hash(BufReader::new(file), format)
+}
+
 /// 使用统一的 RGBA 像素顺序比较不同编码的 PNG，并限制剪贴板图片解码的内存用量。
-#[cfg(target_os = "windows")]
 fn png_pixel_hash(input: impl BufRead + Seek) -> Option<blake3::Hash> {
-    let mut reader = image::ImageReader::with_format(input, image::ImageFormat::Png);
+    pixel_hash(input, image::ImageFormat::Png)
+}
+
+/// 限制解码内存，并将像素与尺寸一同纳入指纹。
+fn pixel_hash(input: impl BufRead + Seek, format: image::ImageFormat) -> Option<blake3::Hash> {
+    let mut reader = image::ImageReader::with_format(input, format);
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(PIXEL_COMPARISON_MAX_BYTES);
     reader.limits(limits);
@@ -374,15 +415,14 @@ impl ClipboardHandler for ClipboardChangeHandler {
     fn on_clipboard_change(&mut self) {
         // 用户从托盘关掉「监听」时直接早退，不读取、不入库、不 emit。
         if self.pause.is_paused() {
+            self.previous_image = None;
             #[cfg(target_os = "windows")]
             {
-                self.previous_image = None;
                 self.last_clipboard_sequence = 0;
             }
             return;
         }
 
-        #[cfg(target_os = "windows")]
         let observed_at = Instant::now();
         #[cfg(target_os = "windows")]
         let sequence = unsafe { GetClipboardSequenceNumber() };
@@ -415,10 +455,7 @@ impl ClipboardHandler for ClipboardChangeHandler {
                 })
                 .unwrap_or(false);
             if excluded {
-                #[cfg(target_os = "windows")]
-                {
-                    self.previous_image = None;
-                }
+                self.previous_image = None;
                 return;
             }
         }
@@ -451,27 +488,34 @@ impl ClipboardHandler for ClipboardChangeHandler {
         let sequence_matches_snapshot = sequence != 0 && sequence == sequence_after_read;
 
         #[cfg(target_os = "windows")]
-        let previous_image = self.previous_image.take();
-        #[cfg(target_os = "windows")]
-        let duplicate = previous_image.and_then(|previous| {
-            let ClipboardPayload::Image(image) = &payload else {
-                return None;
-            };
-            if observed_at.duration_since(previous.observed_at) > IMAGE_REPEAT_WINDOW
-                || settings
-                    .clipboard
-                    .capture
-                    .max_image_bytes()
-                    .is_some_and(|limit| image.bytes.len() as u64 > limit)
-            {
-                return None;
-            }
+        if sequence_matches_snapshot {
+            self.last_clipboard_sequence = sequence;
+        }
 
-            let file_name = format!("{}.png", blake3::hash(&image.bytes).to_hex());
-            if !previous.matches_image(&self.store, image, &file_name) {
-                return None;
+        if let ClipboardPayload::Image(image) = &payload {
+            if settings
+                .clipboard
+                .capture
+                .max_image_bytes()
+                .is_some_and(|limit| image.bytes.len() as u64 > limit)
+            {
+                self.previous_image = None;
+                return;
             }
-            Some((previous, content_hash(ClipboardKind::Image, &file_name)))
+        }
+
+        if !matches!(&payload, ClipboardPayload::Text(_))
+            && self
+                .guard
+                .recent_image()
+                .is_some_and(|name| matches_captured_image(&self.store, &name, &payload))
+        {
+            return;
+        }
+
+        let duplicate = self.previous_image.take().filter(|previous| {
+            observed_at.duration_since(previous.observed_at) <= IMAGE_REPEAT_WINDOW
+                && previous.matches(&self.store, &payload)
         });
 
         let build = || {
@@ -483,25 +527,16 @@ impl ClipboardHandler for ClipboardChangeHandler {
                 settings.clipboard.content.copy_plain,
             )
         };
-        #[cfg(target_os = "windows")]
         let item_result = match &duplicate {
-            Some((previous, hash)) => {
-                if sequence_matches_snapshot {
-                    self.last_clipboard_sequence = sequence;
-                }
-                if self.guard.should_skip(hash) {
-                    return;
-                }
+            Some(previous) => {
                 if previous.persisted.initialized() {
-                    self.previous_image = duplicate.map(|(previous, _)| previous);
+                    self.previous_image = duplicate;
                     return;
                 }
                 Ok(Some(previous.item.clone()))
             }
             None => build(),
         };
-        #[cfg(not(target_os = "windows"))]
-        let item_result = build();
 
         let mut item = match item_result {
             Ok(Some(item)) => item,
@@ -512,29 +547,23 @@ impl ClipboardHandler for ClipboardChangeHandler {
             }
         };
 
-        #[cfg(target_os = "windows")]
-        if sequence_matches_snapshot {
-            self.last_clipboard_sequence = sequence;
-        }
-
-        #[cfg(target_os = "windows")]
-        let check_writeback = duplicate.is_none();
-        #[cfg(not(target_os = "windows"))]
-        let check_writeback = true;
-        if check_writeback && self.guard.should_skip(&item.content_hash) {
+        if duplicate.is_none() && self.guard.should_skip(&item.content_hash) {
             return;
         }
 
-        #[cfg(target_os = "windows")]
-        let image_persistence = if item.kind == ClipboardKind::Image {
-            let recent =
-                duplicate
-                    .map(|(previous, _)| previous)
-                    .unwrap_or_else(|| RecentImageCapture {
-                        observed_at: Instant::now(),
-                        item: item.clone(),
-                        persisted: Arc::new(OnceCell::new()),
-                    });
+        let is_image_capture = match &payload {
+            ClipboardPayload::Image(_) => true,
+            ClipboardPayload::Files(files) => {
+                matches!(files.as_slice(), [file] if image_file_format(Path::new(file)).is_some())
+            }
+            ClipboardPayload::Text(_) => false,
+        };
+        let image_persistence = if is_image_capture {
+            let recent = duplicate.unwrap_or_else(|| RecentImageCapture {
+                observed_at: Instant::now(),
+                item: item.clone(),
+                persisted: Arc::new(OnceCell::new()),
+            });
             let persisted = Arc::clone(&recent.persisted);
             self.previous_image = Some(recent);
             Some(persisted)
@@ -558,13 +587,10 @@ impl ClipboardHandler for ClipboardChangeHandler {
                     .map(|_| ())
             };
 
-            #[cfg(target_os = "windows")]
             let result = match image_persistence {
                 Some(persisted) => persisted.get_or_try_init(persist).await.map(|_| ()),
                 None => persist().await,
             };
-            #[cfg(not(target_os = "windows"))]
-            let result = persist().await;
 
             if let Err(err) = result {
                 log::error!("clipboard watcher: persist failed: {err}");
@@ -586,7 +612,6 @@ mod tests {
 
     const ZERO_DELAY_RETRIES: [Duration; 3] = [Duration::ZERO; 3];
 
-    #[cfg(target_os = "windows")]
     #[test]
     fn different_png_encodings_have_the_same_pixel_hash() {
         let rgb = image::RgbImage::from_pixel(2, 2, image::Rgb([20, 40, 60]));
@@ -615,6 +640,46 @@ mod tests {
             Some(rgb_hash),
         );
         assert!(png_pixel_hash(Cursor::new(b"invalid PNG")).is_none());
+    }
+
+    #[test]
+    fn single_image_file_matches_the_captured_image_in_both_orders() {
+        fn encode(image: image::DynamicImage) -> Vec<u8> {
+            let mut png = Cursor::new(Vec::new());
+            image.write_to(&mut png, image::ImageFormat::Png).unwrap();
+            png.into_inner()
+        }
+
+        let (directory, store) = temp_image_store();
+        let payload = ClipboardPayload::Image(super::super::payload::ImagePayload {
+            bytes: encode(image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+                2,
+                2,
+                image::Rgb([20, 40, 60]),
+            ))),
+            width: 2,
+            height: 2,
+        });
+        let image = build_item(&store, &payload).unwrap().unwrap();
+        let path = directory.path().join("external-image.png");
+        let files = ClipboardPayload::Files(vec![path.to_str().unwrap().to_owned()]);
+        let file_capture = RecentImageCapture {
+            observed_at: Instant::now(),
+            item: build_item(&store, &files).unwrap().unwrap(),
+            persisted: Arc::new(OnceCell::new()),
+        };
+
+        for (green, matches) in [(40, true), (41, false)] {
+            let bytes = encode(image::DynamicImage::ImageRgba8(
+                image::RgbaImage::from_pixel(2, 2, image::Rgba([20, green, 60, 255])),
+            ));
+            std::fs::write(&path, bytes).unwrap();
+            assert_eq!(
+                matches_captured_image(&store, &image.content, &files),
+                matches
+            );
+            assert_eq!(file_capture.matches(&store, &payload), matches);
+        }
     }
 
     #[test]

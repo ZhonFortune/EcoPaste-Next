@@ -3,6 +3,7 @@
 
 #![allow(clippy::unused_unit)]
 
+use std::cell::Cell;
 use std::time::Duration;
 
 use tauri::{AppHandle, Manager};
@@ -15,6 +16,10 @@ use crate::core::Result;
 use crate::settings::SettingsStore;
 
 const CLIPBOARD_PANEL_SHOW_DELAY: Duration = Duration::from_millis(16);
+
+thread_local! {
+    static PANEL_HIDE_IN_PROGRESS: Cell<bool> = const { Cell::new(false) };
+}
 
 tauri_panel! {
     panel!(MainPanel {
@@ -60,7 +65,7 @@ pub fn setup_clipboard_panel(app_handle: &AppHandle) -> Result<()> {
 
     let resign_handle = app_handle.clone();
     handler.window_did_resign_key(move |_| {
-        if !super::should_auto_hide_clipboard_window() {
+        if PANEL_HIDE_IN_PROGRESS.get() || !super::should_auto_hide_clipboard_window() {
             return;
         }
 
@@ -162,7 +167,9 @@ fn hide_clipboard_panel(app_handle: &AppHandle) -> Result<()> {
     app_handle
         .run_on_main_thread(move || {
             if let Ok(panel) = handle.get_webview_panel(CLIPBOARD_WINDOW_LABEL) {
+                PANEL_HIDE_IN_PROGRESS.set(true);
                 panel.hide();
+                PANEL_HIDE_IN_PROGRESS.set(false);
                 // hide 后切回 move_to_active_space：下次 show 时按当前 space 重新落位。
                 panel.set_collection_behavior(
                     CollectionBehavior::new()

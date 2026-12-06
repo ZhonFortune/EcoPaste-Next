@@ -9,16 +9,15 @@
 //! - text / html / rtf：watcher 拿到的 plain/html/rtf 经 `draft_from_text` 后 `content` 即我们写入的串，
 //!   `content_hash(Text, written)` 自然匹配；
 //! - files：watcher 把路径列表用 `\n` 连接后哈希，与我们 `item.content` 一致；
-//! - image：watcher 把 PNG 字节再 sha256 → 文件名 → 哈希。前提是 OS pasteboard 不改像素，
-//!   且 clipboard-rs 的 PNG 重新编码确定。绝大多数复制路径满足，极端情况可能漏抑制一次（最多多入一条新行）。
+//! - image：直接写回原始 PNG 字节，watcher 使用同一指纹识别写回内容。
 //!
 //! 纯文本模式（`plain = true`）：忽略 `sub_kind`，写 `search_text`（OS 提供的纯文本表示），
 //! 缺失时退回 `content`。供「纯文本粘贴」快捷路径使用。
 
-use clipboard_rs::common::RustImage;
-use clipboard_rs::{Clipboard, ClipboardContent, ClipboardContext, RustImageData};
+use clipboard_rs::{Clipboard, ClipboardContent, ClipboardContext};
 
 use super::guard::WritebackGuard;
+use super::read::PNG_FORMAT;
 use super::storage::ImageStore;
 use crate::core::{AppError, Result};
 use crate::db::items::content_hash;
@@ -26,6 +25,7 @@ use crate::db::models::{ClipboardItem, ClipboardKind, ClipboardSubKind};
 
 /// 把 `item` 写回系统剪贴板；`plain = true` 强制只写纯文本（剥离 HTML/RTF）。
 pub fn write_to_clipboard(
+    app: Option<&tauri::AppHandle>,
     store: &ImageStore,
     guard: &WritebackGuard,
     item: &ClipboardItem,
@@ -35,7 +35,7 @@ pub fn write_to_clipboard(
 
     match item.kind {
         ClipboardKind::Text => write_text(&ctx, guard, item, plain)?,
-        ClipboardKind::Image => write_image(&ctx, store, guard, item)?,
+        ClipboardKind::Image => write_image(app, &ctx, store, guard, item)?,
         // files + plain：把路径列表当文本写回，供「粘贴为路径」使用。
         ClipboardKind::Files if plain => write_files_as_text(&ctx, guard, item)?,
         ClipboardKind::Files => write_files(&ctx, guard, item)?,
@@ -95,6 +95,7 @@ fn write_text(
 }
 
 fn write_image(
+    app: Option<&tauri::AppHandle>,
     ctx: &ClipboardContext,
     store: &ImageStore,
     guard: &WritebackGuard,
@@ -105,11 +106,169 @@ fn write_image(
         log::error!("read image {path:?} failed: {err}");
         AppError::Clipboard(err.to_string())
     })?;
-    let image = RustImageData::from_bytes(&bytes).map_err(clip_err)?;
+    #[cfg(target_os = "macos")]
+    {
+        let _ = app;
+        guard.suppress_image(item);
+        ctx.set_buffer(PNG_FORMAT, bytes).map_err(clip_err)
+    }
 
-    guard.suppress(item.content_hash.clone());
-    ctx.set_image(image).map_err(clip_err)?;
-    Ok(())
+    #[cfg(target_os = "windows")]
+    {
+        let _ = ctx;
+        windows_image::write(app, guard, item, &bytes)
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod windows_image {
+    use std::ptr;
+
+    use tauri::{AppHandle, Manager};
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND};
+    use windows::Win32::System::DataExchange::{
+        CloseClipboard, EmptyClipboard, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
+    };
+    use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+    use windows::Win32::System::Ole::CF_DIBV5;
+
+    use super::{clip_err, ClipboardItem, Result, WritebackGuard, PNG_FORMAT};
+
+    const DIB_V5_HEADER_SIZE: u32 = 124;
+    const DIB_BITFIELDS: u32 = 3;
+    const DIB_COLOR_SPACE_SRGB: u32 = 0x7352_4742;
+    const DIB_INTENT_IMAGES: u32 = 4;
+    const OPEN_CLIPBOARD_ATTEMPTS: usize = 10;
+
+    struct ClipboardLock;
+
+    impl ClipboardLock {
+        /// 与系统的短暂占用竞争时，沿用 clipboard-rs 的有限重试。
+        fn open(owner: HWND) -> Result<Self> {
+            for _ in 1..OPEN_CLIPBOARD_ATTEMPTS {
+                if unsafe { OpenClipboard(owner) }.is_ok() {
+                    return Ok(Self);
+                }
+                std::thread::yield_now();
+            }
+            unsafe { OpenClipboard(owner) }.map_err(clip_err)?;
+            Ok(Self)
+        }
+    }
+
+    impl Drop for ClipboardLock {
+        fn drop(&mut self) {
+            let _ = unsafe { CloseClipboard() };
+        }
+    }
+
+    struct ClipboardBuffer(HGLOBAL);
+
+    impl ClipboardBuffer {
+        /// 准备可移交给系统的缓冲区，在打开剪贴板之前完成内存复制。
+        fn new(header: &[u8], bytes: &[u8]) -> Result<Self> {
+            let size = header
+                .len()
+                .checked_add(bytes.len())
+                .ok_or_else(|| clip_err("clipboard buffer too large"))?;
+            let buffer = Self(unsafe { GlobalAlloc(GMEM_MOVEABLE, size) }.map_err(clip_err)?);
+            let destination = unsafe { GlobalLock(buffer.0) }.cast::<u8>();
+            if destination.is_null() {
+                return Err(clip_err(windows::core::Error::from_win32()));
+            }
+            unsafe {
+                ptr::copy_nonoverlapping(header.as_ptr(), destination, header.len());
+                ptr::copy_nonoverlapping(
+                    bytes.as_ptr(),
+                    destination.add(header.len()),
+                    bytes.len(),
+                );
+            }
+            let _ = unsafe { GlobalUnlock(buffer.0) };
+            Ok(buffer)
+        }
+
+        /// 发布成功后由系统接管内存，失败时仍由 Drop 释放。
+        fn publish(self, format: u32) -> Result<()> {
+            unsafe { SetClipboardData(format, HANDLE(self.0 .0 as isize)) }.map_err(clip_err)?;
+            std::mem::forget(self);
+            Ok(())
+        }
+    }
+
+    impl Drop for ClipboardBuffer {
+        fn drop(&mut self) {
+            let _ = unsafe { GlobalFree(self.0) };
+        }
+    }
+
+    /// 将 PNG 解码为自顶向下的 BGRA 位图，保留透明通道并直接构造 DIBV5。
+    fn bitmap_buffer(png: &[u8]) -> Result<ClipboardBuffer> {
+        let mut pixels = image::load_from_memory_with_format(png, image::ImageFormat::Png)
+            .map_err(clip_err)?
+            .into_rgba8();
+        let width = i32::try_from(pixels.width()).map_err(clip_err)?;
+        let height = i32::try_from(pixels.height()).map_err(clip_err)?;
+        let size = u32::try_from(pixels.as_raw().len()).map_err(clip_err)?;
+        let mut header = [0; DIB_V5_HEADER_SIZE as usize];
+        for (offset, value) in [
+            (0, DIB_V5_HEADER_SIZE),
+            (4, width as u32),
+            (8, (-height) as u32),
+            (16, DIB_BITFIELDS),
+            (20, size),
+            (40, 0x00ff_0000),
+            (44, 0x0000_ff00),
+            (48, 0x0000_00ff),
+            (52, 0xff00_0000),
+            (56, DIB_COLOR_SPACE_SRGB),
+            (108, DIB_INTENT_IMAGES),
+        ] {
+            header[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        header[12..14].copy_from_slice(&1_u16.to_le_bytes());
+        header[14..16].copy_from_slice(&32_u16.to_le_bytes());
+
+        for pixel in pixels.pixels_mut() {
+            pixel.0.swap(0, 2);
+        }
+        ClipboardBuffer::new(&header, pixels.as_raw())
+    }
+
+    /// 一次打开剪贴板发布 PNG 与 DIBV5，保留原始 PNG 并兼容只读位图的应用。
+    pub(super) fn write(
+        app: Option<&AppHandle>,
+        guard: &WritebackGuard,
+        item: &ClipboardItem,
+        png: &[u8],
+    ) -> Result<()> {
+        let owner = app
+            .and_then(|app| app.get_webview_window(crate::window::CLIPBOARD_WINDOW_LABEL))
+            .map(|window| window.hwnd())
+            .transpose()
+            .map_err(clip_err)?
+            .map_or_else(HWND::default, |handle| HWND(handle.0 as isize));
+        let dib_buffer = bitmap_buffer(png)?;
+        let png_buffer = ClipboardBuffer::new(&[], png)?;
+        let format_name: Vec<u16> = PNG_FORMAT
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let png_format = unsafe { RegisterClipboardFormatW(PCWSTR(format_name.as_ptr())) };
+        if png_format == 0 {
+            return Err(clip_err(windows::core::Error::from_win32()));
+        }
+
+        let _clipboard = ClipboardLock::open(owner)?;
+        unsafe { EmptyClipboard() }.map_err(clip_err)?;
+        png_buffer.publish(png_format)?;
+        guard.suppress_image(item);
+        if let Err(err) = dib_buffer.publish(u32::from(CF_DIBV5.0)) {
+            log::warn!("publish clipboard bitmap fallback failed: {err}");
+        }
+        Ok(())
+    }
 }
 
 fn write_files(ctx: &ClipboardContext, guard: &WritebackGuard, item: &ClipboardItem) -> Result<()> {
@@ -209,7 +368,7 @@ mod tests {
         let guard = WritebackGuard::new();
 
         let item = text_item("hello write", None, None);
-        write_to_clipboard(&store, &guard, &item, false).unwrap();
+        write_to_clipboard(None, &store, &guard, &item, false).unwrap();
 
         let reader = ClipboardReader::new().unwrap();
         let payload = reader
@@ -234,7 +393,7 @@ mod tests {
             Some(ClipboardSubKind::Html),
             Some("Hello World"),
         );
-        write_to_clipboard(&store, &guard, &item, true).unwrap();
+        write_to_clipboard(None, &store, &guard, &item, true).unwrap();
 
         let reader = ClipboardReader::new().unwrap();
         let payload = reader
@@ -297,7 +456,7 @@ mod tests {
             display_created_at: String::new(),
         };
 
-        write_to_clipboard(&store, &guard, &item, false).unwrap();
+        write_to_clipboard(None, &store, &guard, &item, false).unwrap();
 
         let reader = ClipboardReader::new().unwrap();
         let payload = reader

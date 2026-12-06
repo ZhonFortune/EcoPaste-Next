@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Datelike, Local, Utc};
 use serde::{Deserialize, Serialize};
@@ -36,6 +37,9 @@ const CLIPBOARD_GROUPS_UPDATED_EVENT: &str = "clipboard-groups://updated";
 const DEFAULT_CLIPBOARD_GROUP_ICON: &str = "i-lets-icons:folder";
 const MAX_GROUP_NAME_CHARS: usize = 32;
 const MAX_GROUP_ICON_BYTES: usize = 256 * 1024;
+const SLOW_PASTE_THRESHOLD: Duration = Duration::from_millis(100);
+#[cfg(target_os = "macos")]
+const PASTE_FOCUS_DELAY: Duration = Duration::from_millis(50);
 
 /// `read_clipboard` 的返回：入库后的记录 + 是否命中去重（前端据此决定提示/滚动行为）。
 #[derive(Debug, Serialize)]
@@ -381,7 +385,13 @@ pub async fn write_to_clipboard(
         should_write_plain_for_copy(plain, item.kind, settings.clipboard.content.copy_plain);
     let hide_after_copy = settings.clipboard.content.copy_then_hide_window;
 
-    crate::clipboard::write_to_clipboard(&store, guard.inner().as_ref(), &item, write_plain)?;
+    crate::clipboard::write_to_clipboard(
+        Some(&app),
+        &store,
+        guard.inner().as_ref(),
+        &item,
+        write_plain,
+    )?;
     mark_item_reused_if_enabled(&app, &pool, &id, item.kind).await?;
 
     if hide_after_copy {
@@ -408,10 +418,12 @@ pub async fn paste_clipboard_item(
     id: String,
     plain: bool,
 ) -> Result<()> {
+    let started = Instant::now();
     let pool = db.pool().await;
     let item = find_item_by_id(&pool, &id)
         .await?
         .ok_or_else(|| AppError::Clipboard(format!("clipboard item not found: {id}")))?;
+    let loaded = Instant::now();
 
     let settings = app.state::<SettingsStore>().snapshot();
     let write_plain = should_write_plain_for_paste(
@@ -421,25 +433,81 @@ pub async fn paste_clipboard_item(
         settings.clipboard.content.paste_files_as_path,
     );
 
-    crate::clipboard::write_to_clipboard(&store, guard.inner().as_ref(), &item, write_plain)?;
-    #[cfg(target_os = "macos")]
-    mark_item_reused_if_enabled(&app, &pool, &id, item.kind).await?;
+    crate::clipboard::write_to_clipboard(
+        Some(&app),
+        &store,
+        guard.inner().as_ref(),
+        &item,
+        write_plain,
+    )?;
+    let written = Instant::now();
+    let pinned = window::is_clipboard_window_pinned();
 
-    if window::is_clipboard_window_pinned() {
+    let geometry = if pinned {
         // 固定时窗口保持可见：macOS 上 panel 仍是 key window 会吞掉 ⌘V，需先 resign key
         // 让键焦点回到前台 App 的窗口；Windows 剪贴板窗口 focusable=false，无需处理。
         #[cfg(target_os = "macos")]
         if let Err(err) = window::macos::resign_clipboard_panel_key(&app) {
             log::warn!("resign clipboard panel key before paste failed: {err:?}");
         }
-    } else if let Err(err) = window::hide_window(&app, CLIPBOARD_WINDOW_LABEL) {
-        log::warn!("hide clipboard window before paste failed: {err:?}");
+        None
+    } else {
+        window::hide_clipboard_window_for_paste(&app)
+    };
+    let window_prepared = Instant::now();
+
+    let result = dispatch_paste(&app).await;
+    let dispatched = Instant::now();
+    let total = dispatched.duration_since(started);
+    let level = if total >= SLOW_PASTE_THRESHOLD {
+        log::Level::Info
+    } else {
+        log::Level::Debug
+    };
+    log::log!(
+        level,
+        "clipboard paste: kind={:?} sub_kind={:?} plain={} pinned={} sent={} lookup_ms={} write_ms={} window_ms={} dispatch_ms={} total_ms={}",
+        item.kind,
+        item.sub_kind,
+        write_plain,
+        pinned,
+        result.is_ok(),
+        loaded.duration_since(started).as_millis(),
+        written.duration_since(loaded).as_millis(),
+        window_prepared.duration_since(written).as_millis(),
+        dispatched.duration_since(window_prepared).as_millis(),
+        total.as_millis(),
+    );
+
+    if let Some(geometry) = geometry {
+        window::save_clipboard_window_geometry(&app, geometry);
     }
 
+    // 固定窗口下粘贴完把 key 拿回来，让用户继续用键盘 / 列表操作；
+    // 再等一拍让 ⌘V 事件被目标 App 消费完，避免 make_key 抢回焦点把按键吞回 panel。
+    #[cfg(target_os = "macos")]
+    if pinned && window::is_clipboard_window_pinned() {
+        tokio::time::sleep(PASTE_FOCUS_DELAY).await;
+        if let Err(err) = window::macos::make_clipboard_panel_key(&app) {
+            log::warn!("restore clipboard panel key after paste failed: {err:?}");
+        }
+    }
+
+    result?;
+    if let Err(err) = mark_item_reused_if_enabled(&app, &pool, &id, item.kind).await {
+        log::warn!("update clipboard reuse after paste failed: {err}");
+    }
+
+    Ok(())
+}
+
+/// 让窗口隐藏或焦点交接先于平台粘贴按键生效。
+async fn dispatch_paste(app: &AppHandle) -> Result<()> {
     #[cfg(target_os = "macos")]
     {
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        crate::keystroke::simulate_paste()?;
+        let _ = app;
+        tokio::time::sleep(PASTE_FOCUS_DELAY).await;
+        crate::keystroke::simulate_paste()
     }
 
     #[cfg(target_os = "windows")]
@@ -449,26 +517,8 @@ pub async fn paste_clipboard_item(
             let _ = send_result.send(crate::keystroke::simulate_paste());
         })
         .map_err(anyhow::Error::from)?;
-        paste_result.await.map_err(anyhow::Error::from)??;
-
-        if let Err(err) = mark_item_reused_if_enabled(&app, &pool, &id, item.kind).await {
-            log::warn!("update clipboard reuse after paste failed: {err}");
-        }
+        paste_result.await.map_err(anyhow::Error::from)?
     }
-
-    // 固定窗口下粘贴完把 key 拿回来，让用户继续用键盘 / 列表操作；
-    // 再等一拍让 ⌘V 事件被目标 App 消费完，避免 make_key 抢回焦点把按键吞回 panel。
-    if window::is_clipboard_window_pinned() {
-        #[cfg(target_os = "macos")]
-        {
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-            if let Err(err) = window::macos::make_clipboard_panel_key(&app) {
-                log::warn!("restore clipboard panel key after paste failed: {err:?}");
-            }
-        }
-    }
-
-    Ok(())
 }
 
 /// 计算复制写回是否强制走纯文本；默认复制纯文本只作用于文本记录。
