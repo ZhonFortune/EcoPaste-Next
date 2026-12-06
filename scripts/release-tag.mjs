@@ -25,9 +25,7 @@ function git(...args) {
 function validate(tag, target, ...mainRefs) {
   const match = releaseTag.exec(tag);
   if (!match || match[0] !== tag) {
-    throw new Error(
-      "Expected vX.Y.Z or {test,preview,stable}-vX.Y.Z[-label].",
-    );
+    throw new Error("Expected vX.Y.Z or {test,preview,stable}-vX.Y.Z[-label].");
   }
 
   const version = match[1] ?? match[3];
@@ -39,16 +37,22 @@ function validate(tag, target, ...mainRefs) {
     `${target}^{commit}`,
   );
   const onMain = mainRefs.some((ref) => {
-    const result = spawnSync("git", ["merge-base", "--is-ancestor", commit, ref], {
-      stdio: "ignore",
-    });
+    const result = spawnSync(
+      "git",
+      ["merge-base", "--is-ancestor", commit, ref],
+      {
+        stdio: "ignore",
+      },
+    );
     return result.status === 0;
   });
   if (!onMain) {
     throw new Error("Release tags must point to a commit on main.");
   }
 
-  const packageVersion = JSON.parse(git("show", `${commit}:package.json`)).version;
+  const packageVersion = JSON.parse(
+    git("show", `${commit}:package.json`),
+  ).version;
   const cargoManifest = git("show", `${commit}:src-tauri/Cargo.toml`);
   const cargoVersion = /^version = "([^"]+)"$/m.exec(cargoManifest)?.[1];
   if (packageVersion !== version || cargoVersion !== version) {
@@ -66,7 +70,8 @@ function validate(tag, target, ...mainRefs) {
       overrides.bundle?.createUpdaterArtifacts ??
       config.bundle.createUpdaterArtifacts;
     if (
-      (overrides.identifier ?? config.identifier) !== "com.ayangweb.eco-paste" ||
+      (overrides.identifier ?? config.identifier) !==
+        "com.ayangweb.eco-paste" ||
       (overrides.productName ?? config.productName) !== "EcoPaste" ||
       updaterArtifacts !== false ||
       config.plugins?.updater ||
