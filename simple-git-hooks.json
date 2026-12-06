@@ -1,4 +1,6 @@
 {
   "commit-msg": "npx --no-install commitlint -e",
-  "pre-commit": "npx lint-staged"
+  "pre-commit": "npx lint-staged",
+  "pre-push": "node scripts/release-tag.mjs pre-push \"$@\"",
+  "reference-transaction": "[ \"$1\" = prepared ] || exit 0\nupdates=$(cat)\ncase \"$updates\" in\n  *' refs/tags/'*) printf '%s\\n' \"$updates\" | node scripts/release-tag.mjs reference-transaction ;;\nesac"
 }

@@ -3,9 +3,8 @@ name: Release
 "on":
   push:
     tags:
-      - 'v[0-9]+.[0-9]+.[0-9]+'
-      - '[A-Za-z0-9]*-v[0-9]+.[0-9]+.[0-9]+'
-      - '[A-Za-z0-9]*-v[0-9]+.[0-9]+.[0-9]+-[A-Za-z0-9]*'
+      - 'v[0-9]*'
+      - '*-v[0-9]*'
 
 permissions:
   contents: read
@@ -23,6 +22,7 @@ jobs:
       contents: write
       actions: read
     outputs:
+      channel: ${{ steps.validate.outputs.channel }}
       commit: ${{ steps.validate.outputs.commit }}
       tag: ${{ steps.validate.outputs.tag }}
     steps:
@@ -39,41 +39,8 @@ jobs:
         run: |
           set -euo pipefail
           commit="$(git rev-parse HEAD)"
-          if ! git merge-base --is-ancestor "$commit" refs/remotes/origin/main; then
-            echo '::error::Release tags must point to a commit on main.'
-            exit 1
-          fi
-
-          node <<'NODE'
-          const { readFileSync } = require('node:fs');
-          const tag = process.env.GITHUB_REF_NAME;
-          const label = '[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*';
-          const number = '(?:0|[1-9][0-9]*)';
-          const versionPattern = `${number}\\.${number}\\.${number}`;
-          const match = new RegExp(`^(?:v(${versionPattern})|${label}-v(${versionPattern})(?:-${label})?)$`).exec(tag);
-          if (!match) {
-            throw new Error('Expected vX.Y.Z, channel-vX.Y.Z, or channel-vX.Y.Z-label.');
-          }
-
-          const version = match[1] ?? match[2];
-          const packageVersion = require('./package.json').version;
-          const cargoVersion = /^version = "([^"]+)"$/m.exec(readFileSync('src-tauri/Cargo.toml', 'utf8'))?.[1];
-          if (packageVersion !== version || cargoVersion !== version) {
-            throw new Error(`Expected package.json and Cargo.toml versions to match v${version}. Commit version changes to main before tagging.`);
-          }
-
-          const config = require('./src-tauri/tauri.conf.json');
-          for (const platform of ['windows', 'macos']) {
-            const overrides = require(`./src-tauri/tauri.${platform}.conf.json`);
-            if ((overrides.identifier ?? config.identifier) !== 'com.ayangweb.eco-paste' ||
-                (overrides.productName ?? config.productName) !== 'EcoPaste' ||
-                (overrides.bundle?.createUpdaterArtifacts ?? config.bundle.createUpdaterArtifacts) !== false ||
-                config.plugins?.updater || overrides.plugins?.updater) {
-              throw new Error('Release requires the original EcoPaste application identity and disabled Tauri updater.');
-            }
-          }
-          NODE
-
+          channel="$(node scripts/release-tag.mjs validate "$GITHUB_REF_NAME" "$commit")"
+          printf 'channel=%s\n' "$channel" >> "$GITHUB_OUTPUT"
           printf 'commit=%s\n' "$commit" >> "$GITHUB_OUTPUT"
           printf 'tag=%s\n' "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
       - name: Verify CI and Pre-Build
@@ -132,6 +99,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_CHANNEL: ${{ steps.validate.outputs.channel }}
         run: |
           set -euo pipefail
           tag="$GITHUB_REF_NAME"
@@ -151,7 +119,11 @@ jobs:
             printf '%s\n' "${notes%"$signature"}" > "$notes_file"
           fi
 
-          if ! gh release create "$tag" --draft --verify-tag --title "$title" --notes-file "$notes_file" &&
+          options=(--draft --verify-tag --title "$title" --notes-file "$notes_file")
+          if [[ "$RELEASE_CHANNEL" != stable ]]; then
+            options+=(--prerelease --latest=false)
+          fi
+          if ! gh release create "$tag" "${options[@]}" &&
             ! gh release view "$tag" >/dev/null 2>&1; then
             exit 1
           fi
@@ -188,6 +160,8 @@ jobs:
           cache-workspace-crates: true
           save-if: false
       - name: Build installers
+        env:
+          ECOPASTE_RELEASE_CHANNEL: ${{ needs.prepare.outputs.channel }}
         run: pnpm tauri build --ci --target ${{ env.BUILD_TARGET }} -- --locked
       - name: Name and upload release assets
         shell: bash
@@ -271,19 +245,21 @@ jobs:
 
   publish:
     name: Publish
-    needs: [build-macos-apple, build-macos-intel, build-windows-x64, build-windows-arm64]
+    needs: [prepare, build-macos-apple, build-macos-intel, build-windows-x64, build-windows-arm64]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      RELEASE_CHANNEL: ${{ needs.prepare.outputs.channel }}
     steps:
-      - name: Publish draft release
+      - name: Publish release
         shell: bash
         run: |
           set -euo pipefail
-          is_draft="$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)"
-          if [[ "$is_draft" == true ]]; then
+          if [[ "$RELEASE_CHANNEL" == stable ]]; then
             gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease=false
+          else
+            gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease --latest=false
           fi

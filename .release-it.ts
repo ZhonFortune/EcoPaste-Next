@@ -15,9 +15,10 @@ const config = {
   git: {
     commitMessage: `chore: release v${versionVariable}`,
     getLatestTagFromAllRefs: false,
+    requireBranch: "main",
     tagAnnotation: `Release v${versionVariable}`,
-    tagExclude: "v*-nightly.*",
-    tagName: `v${versionVariable}`,
+    tagExclude: "stable-v*-*",
+    tagName: `stable-v${versionVariable}`,
   },
   github: {
     release: false,
