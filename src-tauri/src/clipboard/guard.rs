@@ -12,12 +12,15 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use crate::db::models::ClipboardItem;
+
 /// 登记的写回指纹在多久内有效。写回后监听事件通常在毫秒级到达，
 /// 给足冗余但不至于长到误吞后续的真实复制。
 const SUPPRESS_TTL: Duration = Duration::from_secs(2);
 
 pub struct WritebackGuard {
     pending: Mutex<Vec<Pending>>,
+    image: Mutex<Option<(Instant, String)>>,
 }
 
 struct Pending {
@@ -29,6 +32,7 @@ impl Default for WritebackGuard {
     fn default() -> Self {
         Self {
             pending: Mutex::new(Vec::new()),
+            image: Mutex::new(None),
         }
     }
 }
@@ -36,6 +40,25 @@ impl Default for WritebackGuard {
 impl WritebackGuard {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// 保留图片文件名，以便识别目标应用重新发布的同一张图片。
+    pub(super) fn suppress_image(&self, item: &ClipboardItem) {
+        self.suppress(item.content_hash.clone());
+        *self.image.lock().expect("writeback guard poisoned") =
+            Some((Instant::now(), item.content.clone()));
+    }
+
+    /// 仅返回仍处于写回抑制窗口内的图片。
+    pub(super) fn recent_image(&self) -> Option<String> {
+        let mut image = self.image.lock().expect("writeback guard poisoned");
+        if image
+            .as_ref()
+            .is_some_and(|(at, _)| at.elapsed() > SUPPRESS_TTL)
+        {
+            *image = None;
+        }
+        image.as_ref().map(|(_, name)| name.clone())
     }
 
     /// 写回剪贴板前登记将写入内容的 `content_hash`。

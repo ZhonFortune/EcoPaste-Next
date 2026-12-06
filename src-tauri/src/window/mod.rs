@@ -163,6 +163,36 @@ pub fn hide_window(app_handle: &AppHandle, label: &str) -> Result<()> {
         log::warn!("save window state on hide failed for {label}: {err}");
     }
 
+    hide_window_without_saving(app_handle, label)
+}
+
+/// 粘贴前收起面板并返回几何快照，供发送按键后保存。
+pub(crate) fn hide_clipboard_window_for_paste(app: &AppHandle) -> Option<state::WindowState> {
+    let geometry = match state::capture_window_state(app, CLIPBOARD_WINDOW_LABEL) {
+        Ok(geometry) => Some(geometry),
+        Err(err) => {
+            log::warn!("capture clipboard window geometry before paste failed: {err}");
+            None
+        }
+    };
+
+    if let Err(err) = hide_window_without_saving(app, CLIPBOARD_WINDOW_LABEL) {
+        log::warn!("hide clipboard window before paste failed: {err}");
+    }
+    geometry
+}
+
+pub(crate) fn save_clipboard_window_geometry(app: &AppHandle, geometry: state::WindowState) {
+    if let Err(err) = app
+        .state::<WindowStateStore>()
+        .save(CLIPBOARD_WINDOW_LABEL, geometry)
+    {
+        log::warn!("save clipboard window geometry after paste failed: {err}");
+    }
+}
+
+/// 执行平台隐藏及其显隐通知，供普通隐藏和粘贴共用。
+fn hide_window_without_saving(app_handle: &AppHandle, label: &str) -> Result<()> {
     if label == CLIPBOARD_WINDOW_LABEL {
         preview::suppress_for_clipboard_hide(app_handle);
     }
