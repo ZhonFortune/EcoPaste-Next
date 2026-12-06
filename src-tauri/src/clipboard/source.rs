@@ -36,24 +36,6 @@ pub fn detect_frontmost() -> Option<FrontmostApp> {
     }
 }
 
-/// 截图结束后前台窗口可能已切回原应用，需识别实际持有剪贴板的窗口。
-#[cfg(target_os = "windows")]
-pub(super) fn is_screen_clip_owner(hwnd: winapi::shared::windef::HWND) -> bool {
-    unsafe { windows::window_exe_path(hwnd) }.is_some_and(|path| is_screen_clip_executable(&path))
-}
-
-#[cfg(target_os = "windows")]
-pub(super) fn is_screen_clip_executable(path: &str) -> bool {
-    use std::path::Path;
-
-    Path::new(path).file_name().is_some_and(|name| {
-        name.eq_ignore_ascii_case("SnippingTool.exe")
-            || name.eq_ignore_ascii_case("ScreenClippingHost.exe")
-            || name.eq_ignore_ascii_case("ScreenSketch.exe")
-            || name.eq_ignore_ascii_case("SnipAndSketch.exe")
-    })
-}
-
 #[cfg(target_os = "macos")]
 mod macos {
     use super::{FrontmostApp, Platform};
@@ -116,7 +98,7 @@ mod windows {
     use winapi::um::winuser::{GetForegroundWindow, GetWindowThreadProcessId};
 
     pub(super) fn detect() -> Option<FrontmostApp> {
-        let exe_path = unsafe { window_exe_path(GetForegroundWindow()) }?;
+        let exe_path = unsafe { foreground_exe_path() }?;
         // 自身写回事件依赖 WritebackGuard 的 content_hash 判定，这里不过滤自身——
         // 与 macOS 行为一致：哪怕拿到的是 EcoPaste 自己，guard 也会在下游 short-circuit。
         let name = Path::new(&exe_path)
@@ -134,7 +116,8 @@ mod windows {
         })
     }
 
-    pub(super) unsafe fn window_exe_path(hwnd: HWND) -> Option<String> {
+    unsafe fn foreground_exe_path() -> Option<String> {
+        let hwnd: HWND = GetForegroundWindow();
         if hwnd.is_null() {
             return None;
         }

@@ -3,7 +3,7 @@
 //! [`clipboard_rs`] 内部已实现 macOS（`NSPasteboard.changeCount` 轮询）/ Windows
 //! （`AddClipboardFormatListener` → `WM_CLIPBOARDUPDATE`）的平台监听，这里不重复造。
 //!
-//! 监听运行在独立线程。Windows 消息循环仅发信号，采集线程可等待截图格式稳定。
+//! 监听运行在独立线程。Windows 消息循环仅发信号，采集线程处理最新的剪贴板内容。
 //! 平台剪贴板句柄在实际读取的线程内创建，只有入库数据会被投递进异步运行时。
 
 #[cfg(target_os = "windows")]
@@ -60,10 +60,6 @@ const CLIPBOARD_READ_RETRY_DELAYS: [Duration; 3] = [
     Duration::from_millis(35),
     Duration::from_millis(75),
 ];
-
-/// 给截图工具留出发布图片和临时文件格式的时间。
-#[cfg(target_os = "windows")]
-const SCREEN_CLIP_SETTLE_DELAY: Duration = Duration::from_millis(1_200);
 
 /// 同一次图片复制的多个通知可能由不同的窗口发布，或携带不同的 PNG 编码。
 #[cfg(target_os = "windows")]
@@ -389,13 +385,13 @@ impl ClipboardHandler for ClipboardChangeHandler {
         #[cfg(target_os = "windows")]
         let observed_at = Instant::now();
         #[cfg(target_os = "windows")]
-        let mut sequence = unsafe { GetClipboardSequenceNumber() };
+        let sequence = unsafe { GetClipboardSequenceNumber() };
         #[cfg(target_os = "windows")]
         if sequence != 0 && sequence == self.last_clipboard_sequence {
             return;
         }
         #[cfg(target_os = "windows")]
-        let mut clipboard_owner = unsafe { GetClipboardOwner() };
+        let clipboard_owner = unsafe { GetClipboardOwner() };
 
         // **先**抓前台应用：等异步入库再问，前台早就切回我们自己了。
         // 自身写回的事件会在下方 guard 处被丢弃，但 detect 仍会无害地返回我们自己的 bundle id——
@@ -432,28 +428,6 @@ impl ClipboardHandler for ClipboardChangeHandler {
             .try_state::<SettingsStore>()
             .map(|s| s.snapshot())
             .unwrap_or_default();
-
-        #[cfg(target_os = "windows")]
-        let from_screen_clip = source::is_screen_clip_owner(clipboard_owner)
-            || source
-                .as_ref()
-                .is_some_and(|app| source::is_screen_clip_executable(&app.id));
-        #[cfg(target_os = "windows")]
-        if from_screen_clip && settings.clipboard.capture.image && !self.reader.has_file_drop() {
-            std::thread::sleep(SCREEN_CLIP_SETTLE_DELAY);
-            if self.pause.is_paused() {
-                self.previous_image = None;
-                self.last_clipboard_sequence = 0;
-                return;
-            }
-
-            let settled_owner = unsafe { GetClipboardOwner() };
-            if clipboard_owner != settled_owner && !source::is_screen_clip_owner(settled_owner) {
-                return;
-            }
-            clipboard_owner = settled_owner;
-            sequence = unsafe { GetClipboardSequenceNumber() };
-        }
 
         // 同步读取 + 转换（含图片落盘）：拿到 content_hash 才能判定是否为自身写回。
         let payload = match read_with_retry(&CLIPBOARD_READ_RETRY_DELAYS, || {

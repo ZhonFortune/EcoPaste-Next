@@ -28,11 +28,6 @@ impl ClipboardReader {
         Ok(Self { ctx })
     }
 
-    #[cfg(target_os = "windows")]
-    pub(super) fn has_file_drop(&self) -> bool {
-        self.ctx.has(ContentFormat::Files)
-    }
-
     /// 读取当前剪贴板，按用户配置的内容类型顺序归类为单一载荷。
     ///
     /// 同一次复制可能同时存在多个格式，通常按配置择一；Windows 截图的临时文件属于图片表示。
