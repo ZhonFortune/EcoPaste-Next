@@ -126,8 +126,13 @@ export function usePreviewPayload(
           return;
         }
 
-        // 图片文件暂时缺失或不可读时不写入缓存，切换条目后再切回可重新探测磁盘。
-        if (nextPayload.imagePath === null || nextPayload.imageExists) {
+        const isSingleImageFile =
+          nextPayload.kind === "files" &&
+          nextPayload.totalFiles === 1 &&
+          nextPayload.files[0]?.isImage === true;
+        const isImage = nextPayload.kind === "image" || isSingleImageFile;
+
+        if (!isImage || nextPayload.imageExists) {
           writeCachedPayload(cacheRef.current, nextPayload, redactSecrets);
         }
         setPayload(nextPayload);

@@ -41,6 +41,7 @@ const PREVIEW_POINTER_ANCHOR_SIZE: f64 = 1.0;
 const PREVIEW_HIDE_DELAY_MS: u64 = 180;
 
 static PREVIEW_REQUEST_ID: AtomicU64 = AtomicU64::new(0);
+static PREVIEW_APPLIED_CLOSE_ID: AtomicU64 = AtomicU64::new(0);
 static PREVIEW_SESSION_ID: AtomicU64 = AtomicU64::new(0);
 static PREVIEW_SUPPRESSED: AtomicBool = AtomicBool::new(false);
 static PREVIEW_STATE: LazyLock<Mutex<Option<ClipboardPreviewState>>> =
@@ -241,11 +242,10 @@ pub fn close_clipboard_preview(app: &AppHandle) -> Result<()> {
     let handle = app.clone();
 
     app.run_on_main_thread(move || {
-        if !should_apply_close(PREVIEW_REQUEST_ID.load(Ordering::SeqCst), request_id) {
+        if !begin_preview_close_on_main_thread(request_id, false) {
             return;
         }
 
-        set_preview_state(None);
         if let Err(error) =
             handle.emit(PREVIEW_UPDATED_EVENT, Option::<ClipboardPreviewState>::None)
         {
@@ -269,15 +269,13 @@ pub fn close_clipboard_preview_now(app: &AppHandle) -> Result<()> {
     let handle = app.clone();
 
     app.run_on_main_thread(move || {
-        if !should_apply_immediate_close(
-            PREVIEW_REQUEST_ID.load(Ordering::SeqCst),
+        if !begin_preview_close_on_main_thread(
             request_id,
             PREVIEW_SUPPRESSED.load(Ordering::SeqCst),
         ) {
             return;
         }
 
-        set_preview_state(None);
         if let Err(error) =
             handle.emit(PREVIEW_UPDATED_EVENT, Option::<ClipboardPreviewState>::None)
         {
@@ -435,18 +433,35 @@ fn is_preview_request_current(app: &AppHandle, request_id: u64) -> bool {
     )
 }
 
-/// 纯判定：仅当关闭请求未被更新的预览请求覆盖时才执行关闭，避免覆盖新打开的预览。
-fn should_apply_close(current_request_id: u64, request_id: u64) -> bool {
-    current_request_id == request_id
+/// 在主线程提交关闭状态；排队中的打开请求不影响当前预览的关闭。
+fn begin_preview_close_on_main_thread(request_id: u64, suppressed: bool) -> bool {
+    let visible_request_id = get_clipboard_preview_state()
+        .ok()
+        .flatten()
+        .map(|state| state.request_id);
+    if !should_apply_close(
+        request_id,
+        PREVIEW_APPLIED_CLOSE_ID.load(Ordering::SeqCst),
+        visible_request_id,
+        suppressed,
+    ) {
+        return false;
+    }
+
+    PREVIEW_APPLIED_CLOSE_ID.store(request_id, Ordering::SeqCst);
+    set_preview_state(None);
+    true
 }
 
-/// 纯判定：立即关闭在仍是最新请求或处于剪贴板隐藏压制期时执行。
-fn should_apply_immediate_close(
-    current_request_id: u64,
+/// 不重复执行已被更新的关闭覆盖的请求，也不关闭已显示的更新预览，除非剪贴板正在隐藏。
+fn should_apply_close(
     request_id: u64,
+    applied_close_id: u64,
+    visible_request_id: Option<u64>,
     suppressed: bool,
 ) -> bool {
-    current_request_id == request_id || suppressed
+    request_id > applied_close_id
+        && (suppressed || visible_request_id.is_none_or(|visible_id| visible_id <= request_id))
 }
 
 /// 纯判定：Windows 外部点击钩子仅在未压制的 QuickLook 会话下放行窗口内点击。
@@ -463,7 +478,7 @@ fn schedule_preview_window_hide(app: AppHandle, window: WebviewWindow, request_i
 
         let handle = app.clone();
         if let Err(error) = app.run_on_main_thread(move || {
-            if !should_apply_close(PREVIEW_REQUEST_ID.load(Ordering::SeqCst), request_id) {
+            if PREVIEW_APPLIED_CLOSE_ID.load(Ordering::SeqCst) != request_id {
                 return;
             }
             if get_clipboard_preview_state().ok().flatten().is_some() {
@@ -1137,14 +1152,16 @@ mod tests {
     }
 
     #[test]
-    fn close_and_interactive_checks_respect_request_ordering() {
-        assert!(should_apply_close(7, 7));
-        assert!(!should_apply_close(8, 7));
+    fn close_uses_visible_request_instead_of_pending_show() {
+        assert!(should_apply_close(7, 5, Some(6), false));
+        assert!(should_apply_close(7, 5, None, false));
+        assert!(!should_apply_close(7, 5, Some(8), false));
+        assert!(should_apply_close(7, 5, Some(8), true));
+        assert!(!should_apply_close(7, 8, None, false));
+    }
 
-        assert!(should_apply_immediate_close(7, 7, false));
-        assert!(!should_apply_immediate_close(8, 7, false));
-        assert!(should_apply_immediate_close(8, 7, true));
-
+    #[test]
+    fn interactive_checks_respect_preview_mode_and_suppression() {
         assert!(is_interactive_quick_look_state(
             PreviewMode::QuickLook,
             false
