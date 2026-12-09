@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 const mainRef = "refs/heads/main";
@@ -20,6 +20,29 @@ function git(...args) {
 }
 
 /**
+ * Checks whether a commit is reachable from a ref.
+ */
+function isAncestor(commit, ref) {
+  try {
+    return git("merge-base", commit, ref) === commit;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Reads an optional JSON file from a commit, returning an empty config when absent.
+ */
+function readOptionalJson(commit, path) {
+  const trackedPaths = git("ls-tree", "-r", "--name-only", commit, "--", path)
+    .split(/\r?\n/)
+    .filter(Boolean);
+  if (!trackedPaths.includes(path)) return {};
+
+  return JSON.parse(git("show", `${commit}:${path}`));
+}
+
+/**
  * Validates a tag and the exact commit it would publish.
  */
 function validate(tag, target, ...mainRefs) {
@@ -36,16 +59,7 @@ function validate(tag, target, ...mainRefs) {
     "--end-of-options",
     `${target}^{commit}`,
   );
-  const onMain = mainRefs.some((ref) => {
-    const result = spawnSync(
-      "git",
-      ["merge-base", "--is-ancestor", commit, ref],
-      {
-        stdio: "ignore",
-      },
-    );
-    return result.status === 0;
-  });
+  const onMain = mainRefs.some((ref) => isAncestor(commit, ref));
   if (!onMain) {
     throw new Error("Release tags must point to a commit on main.");
   }
@@ -63,12 +77,11 @@ function validate(tag, target, ...mainRefs) {
 
   const config = JSON.parse(git("show", `${commit}:src-tauri/tauri.conf.json`));
   for (const platform of ["windows", "macos"]) {
-    const overrides = JSON.parse(
-      git("show", `${commit}:src-tauri/tauri.${platform}.conf.json`),
-    );
+    const overridePath = `src-tauri/tauri.${platform}.conf.json`;
+    const overrides = readOptionalJson(commit, overridePath);
     const updaterArtifacts =
       overrides.bundle?.createUpdaterArtifacts ??
-      config.bundle.createUpdaterArtifacts;
+      config.bundle?.createUpdaterArtifacts;
     if (
       (overrides.identifier ?? config.identifier) !==
         "com.ayangweb.eco-paste" ||
