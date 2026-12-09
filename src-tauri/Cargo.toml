@@ -71,6 +71,7 @@ tauri-plugin-macos-permissions = "2"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 winapi = { version = "0.3", features = [
+    "fileapi",
     "winuser",
     "processthreadsapi",
     "handleapi",

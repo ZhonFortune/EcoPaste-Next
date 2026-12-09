@@ -388,6 +388,10 @@
           "description": "Check and clean history every specified number of hours. 0 disables periodic cleanup; startup cleanup still runs once.",
           "title": "Auto Cleanup Interval"
         },
+        "cleanupMissingFilesOnOpen": {
+          "description": "When opening the clipboard, remove regular file records only if all attachments are missing. Files on disk, favorites, and pinned records are kept.",
+          "title": "Clean Up Missing Attachments on Open"
+        },
         "maxCount": {
           "description": "When the limit is exceeded, older regular records are cleaned automatically; favorites and pinned items are always kept. 0 means unlimited items.",
           "title": "Maximum Items"

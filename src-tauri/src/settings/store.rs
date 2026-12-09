@@ -342,6 +342,7 @@ mod tests {
         assert!(!parsed.clipboard.content.delete_pinned_items);
         assert!(parsed.clipboard.content.delete_pinned_confirm);
         assert_eq!(parsed.clipboard.history.cleanup_interval_hours, 0);
+        assert!(!parsed.clipboard.history.cleanup_missing_files_on_open);
         assert!(parsed.clipboard.window.scroll_to_top_on_open);
         assert_eq!(
             parsed.clipboard.window.select_range_on_open,

@@ -101,6 +101,10 @@ pub(super) fn emit_visibility(app_handle: &AppHandle, label: &str, visible: bool
     ) {
         log::error!("emit window visibility failed: {err:?}");
     }
+
+    if visible && label == CLIPBOARD_WINDOW_LABEL {
+        crate::clipboard::cleanup_missing_files_on_open(app_handle);
+    }
 }
 
 pub(super) fn get_window(app_handle: &AppHandle, label: &str) -> Result<WebviewWindow> {

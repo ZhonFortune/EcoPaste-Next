@@ -192,6 +192,15 @@ export const preferenceTabs: PreferenceTab[] = [
               return settings.clipboard.history.cleanupIntervalHours;
             },
           },
+          {
+            control: { type: "switch" },
+            id: "history.cleanupMissingFilesOnOpen",
+            keywords: ["cleanup", "missing", "files", "attachments"],
+            path: ["clipboard", "history", "cleanupMissingFilesOnOpen"],
+            value: (settings) => {
+              return settings.clipboard.history.cleanupMissingFilesOnOpen;
+            },
+          },
         ],
       },
       {

@@ -141,6 +141,7 @@ export interface History {
   retention: Retention;
   maxCount: number;
   cleanupIntervalHours: number;
+  cleanupMissingFilesOnOpen: boolean;
 }
 
 export interface Search {

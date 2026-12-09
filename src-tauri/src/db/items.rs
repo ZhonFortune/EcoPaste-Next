@@ -310,6 +310,49 @@ pub struct CleanupOutcome {
     pub image_files: Vec<String>,
 }
 
+/// 按主键分页读取普通文件记录，只返回路径探测所需字段。
+pub(crate) async fn file_cleanup_candidates(
+    pool: &SqlitePool,
+    after_id: &str,
+    limit: i64,
+) -> Result<Vec<(String, String)>> {
+    let rows = sqlx::query_as(
+        "SELECT id, content FROM clipboard_items \
+         WHERE id > ? AND kind = 'files' AND is_pinned = 0 AND is_favorite = 0 \
+         ORDER BY id LIMIT ?",
+    )
+    .bind(after_id)
+    .bind(limit)
+    .fetch_all(pool)
+    .await
+    .context("failed to read file cleanup candidates")?;
+    Ok(rows)
+}
+
+/// 在删除时重新检查记录类型及保护状态，避免删掉探测期间被收藏或置顶的记录。
+pub(crate) async fn delete_missing_file_items(pool: &SqlitePool, ids: &[String]) -> Result<u64> {
+    if ids.is_empty() {
+        return Ok(0);
+    }
+
+    let mut query = QueryBuilder::<Sqlite>::new(
+        "DELETE FROM clipboard_items \
+         WHERE kind = 'files' AND is_pinned = 0 AND is_favorite = 0 AND id IN (",
+    );
+    let mut values = query.separated(", ");
+    for id in ids {
+        values.push_bind(id);
+    }
+    values.push_unseparated(")");
+
+    let result = query
+        .build()
+        .execute(pool)
+        .await
+        .context("failed to delete missing file items")?;
+    Ok(result.rows_affected())
+}
+
 /// 历史清理：按「时间下限」和「最大条数」删除条目；置顶 / 收藏项一律保留。
 /// 返回删除行数与被删图片的文件名。`older_than = None` 跳过时长清理；`max_count = None` 或 `Some(0)` 跳过条数清理。
 pub async fn cleanup_history(

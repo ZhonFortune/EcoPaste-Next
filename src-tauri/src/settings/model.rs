@@ -540,6 +540,7 @@ pub struct History {
     pub max_count: u32,
     /// 自动清理周期（小时）。`0` = 关闭周期清理，但启动时仍清理一次。
     pub cleanup_interval_hours: u32,
+    pub cleanup_missing_files_on_open: bool,
 }
 
 /// 历史保留时长。`unit = Forever` 时忽略 `value`。

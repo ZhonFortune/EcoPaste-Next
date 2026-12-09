@@ -81,6 +81,7 @@ interface ClipboardUpdatedPayload {
   id?: string;
   imported?: boolean;
   kind?: ClipboardKind;
+  missingFilesCleaned?: boolean;
   reused?: boolean;
 }
 
@@ -117,7 +118,7 @@ const List: FC = () => {
   const keywordRef = useRef("");
   const reloadCurrentRangeRef = useRef<() => void>(() => {});
   const deferredReloadRef = useRef(false);
-  const deferredUsageReloadRef = useRef(false);
+  const deferredRangeReloadRef = useRef(false);
   // 剪贴板窗口启动即隐藏，初值取 false；首个 `window://visibility` show 事件会翻正。
   // dormant（隐藏）期间到达的剪贴板更新一律延后，不 reload 隐藏窗口。
   const clipboardWindowVisibleRef = useRef(false);
@@ -338,20 +339,29 @@ const List: FC = () => {
   useTauriListen(TAURI_EVENT.CLIPBOARD_GROUPS_UPDATED, handleGroupsUpdated);
 
   /**
-   * 按使用频率排序时，主动复用立即刷新可见范围；普通更新仍延后到列表顶部刷新。
+   * 失效附件清理和使用频率排序下的主动复用立即刷新可见范围。
    * 用 ref 读取最新滚动位置，规避闭包陷旧值（事件订阅只挂载一次）。
    */
   const handleClipboardUpdated = (payload: ClipboardUpdatedPayload) => {
-    if (payload.reused && sort === "useCountDesc") {
+    if (
+      payload.missingFilesCleaned ||
+      (payload.reused && sort === "useCountDesc")
+    ) {
       const { category } = clipboardViewState;
-      if (category && category !== payload.kind) return;
+      const updatedKind = payload.missingFilesCleaned ? "files" : payload.kind;
+      if (category && category !== updatedKind) return;
 
       if (!clipboardWindowVisibleRef.current) {
-        deferredUsageReloadRef.current = true;
+        deferredRangeReloadRef.current = true;
         return;
       }
 
-      closePreview("itemReuse");
+      if (payload.missingFilesCleaned) {
+        closePreview("cleanup");
+        setSelectedId(null);
+      } else {
+        closePreview("itemReuse");
+      }
       reloadCurrentRange();
       return;
     }
@@ -423,9 +433,9 @@ const List: FC = () => {
       selectGroupOnOpen,
       selectRangeOnOpen,
     } = settings.clipboard.window;
-    const shouldRefreshUsage = deferredUsageReloadRef.current;
-    deferredUsageReloadRef.current = false;
-    if (shouldRefreshUsage && !scrollToTopOnOpen) {
+    const shouldRefreshRange = deferredRangeReloadRef.current;
+    deferredRangeReloadRef.current = false;
+    if (shouldRefreshRange && !scrollToTopOnOpen) {
       reloadCurrentRange();
     }
 
@@ -458,7 +468,7 @@ const List: FC = () => {
 
     setSelectedId(null);
     virtuosoRef.current?.scrollToIndex({ behavior: "auto", index: 0 });
-    if (shouldRefreshUsage) {
+    if (shouldRefreshRange) {
       deferredReloadRef.current = false;
       reload();
       return;
