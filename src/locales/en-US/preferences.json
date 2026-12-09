@@ -328,10 +328,6 @@
           "description": "Play a sound when new clipboard content is saved to history.",
           "preview": "Preview sound",
           "title": "Copy Sound"
-        },
-        "updateOnReuse": {
-          "description": "Refresh use time and usage count when copying or pasting a history record.",
-          "title": "Update Record on Reuse"
         }
       },
       "diagnostics": {

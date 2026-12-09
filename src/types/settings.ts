@@ -104,7 +104,6 @@ export interface Content {
   deletePinnedConfirm: boolean;
   deleteFavoriteItemsOnlyInFavoriteGroup: boolean;
   autoFavorite: boolean;
-  updateOnReuse: boolean;
   sort: ClipboardItemSort;
   itemActions: ItemAction[];
   itemActionOrder: ItemAction[];

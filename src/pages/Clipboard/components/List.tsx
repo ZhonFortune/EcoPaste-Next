@@ -78,10 +78,10 @@ const PINNED_NON_IMAGE_CARD_ESTIMATE_HEIGHT = 68;
 
 interface ClipboardUpdatedPayload {
   cleanup?: number;
-  deduplicated?: boolean;
   id?: string;
   imported?: boolean;
   kind?: ClipboardKind;
+  reused?: boolean;
 }
 
 interface ClipboardMenuActionPayload {
@@ -117,6 +117,7 @@ const List: FC = () => {
   const keywordRef = useRef("");
   const reloadCurrentRangeRef = useRef<() => void>(() => {});
   const deferredReloadRef = useRef(false);
+  const deferredUsageReloadRef = useRef(false);
   // 剪贴板窗口启动即隐藏，初值取 false；首个 `window://visibility` show 事件会翻正。
   // dormant（隐藏）期间到达的剪贴板更新一律延后，不 reload 隐藏窗口。
   const clipboardWindowVisibleRef = useRef(false);
@@ -337,11 +338,24 @@ const List: FC = () => {
   useTauriListen(TAURI_EVENT.CLIPBOARD_GROUPS_UPDATED, handleGroupsUpdated);
 
   /**
-   * 收到剪贴板更新：仅在列表位于顶部时刷新；否则延后到用户回到顶部后再刷新，
-   * 避免打断当前浏览位置。
+   * 按使用频率排序时，主动复用立即刷新可见范围；普通更新仍延后到列表顶部刷新。
    * 用 ref 读取最新滚动位置，规避闭包陷旧值（事件订阅只挂载一次）。
    */
   const handleClipboardUpdated = (payload: ClipboardUpdatedPayload) => {
+    if (payload.reused && sort === "useCountDesc") {
+      const { category } = clipboardViewState;
+      if (category && category !== payload.kind) return;
+
+      if (!clipboardWindowVisibleRef.current) {
+        deferredUsageReloadRef.current = true;
+        return;
+      }
+
+      closePreview("itemReuse");
+      reloadCurrentRange();
+      return;
+    }
+
     // 剪贴板窗口隐藏（冻结态）期间不立即 reload：只记 pending，避免隐藏期间频繁复制触发反复 IPC + 重渲染。
     if (!clipboardWindowVisibleRef.current) {
       deferredReloadRef.current = true;
@@ -365,22 +379,6 @@ const List: FC = () => {
     if (payload.imported) {
       closePreview("backupImport");
       setSelectedId(null);
-      requestReloadAtTop();
-      return;
-    }
-
-    if (payload.deduplicated) {
-      if (
-        !shouldRefreshCurrentGroup(
-          clipboardViewState.range,
-          clipboardViewState.category,
-          clipboardViewState.groupId,
-          payload.kind,
-        )
-      ) {
-        return;
-      }
-
       requestReloadAtTop();
       return;
     }
@@ -425,6 +423,12 @@ const List: FC = () => {
       selectGroupOnOpen,
       selectRangeOnOpen,
     } = settings.clipboard.window;
+    const shouldRefreshUsage = deferredUsageReloadRef.current;
+    deferredUsageReloadRef.current = false;
+    if (shouldRefreshUsage && !scrollToTopOnOpen) {
+      reloadCurrentRange();
+    }
+
     const shouldResetSelection =
       selectRangeOnOpen !== WINDOW_OPEN_SELECTION_PRESERVE ||
       selectCategoryOnOpen !== WINDOW_OPEN_SELECTION_PRESERVE ||
@@ -454,6 +458,12 @@ const List: FC = () => {
 
     setSelectedId(null);
     virtuosoRef.current?.scrollToIndex({ behavior: "auto", index: 0 });
+    if (shouldRefreshUsage) {
+      deferredReloadRef.current = false;
+      reload();
+      return;
+    }
+
     consumeDeferredReloadAtTop();
   };
 

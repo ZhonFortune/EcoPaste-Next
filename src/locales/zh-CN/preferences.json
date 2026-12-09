@@ -328,10 +328,6 @@
           "description": "剪贴板新内容成功进入历史时播放提示音。",
           "preview": "试听提示音",
           "title": "复制成功提示音"
-        },
-        "updateOnReuse": {
-          "description": "从历史复制或粘贴记录时，刷新使用时间和使用次数。",
-          "title": "复用时更新记录"
         }
       },
       "diagnostics": {

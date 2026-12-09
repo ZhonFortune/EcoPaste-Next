@@ -22,7 +22,7 @@ use crate::db::items::{
 };
 use crate::db::models::{
     ClipboardAction, ClipboardApp, ClipboardGroup, ClipboardItem, ClipboardItemPage,
-    ClipboardItemQuery, ClipboardKind, ClipboardSubKind, FileEntry, Platform,
+    ClipboardItemQuery, ClipboardItemSort, ClipboardKind, ClipboardSubKind, FileEntry, Platform,
 };
 use crate::db::DatabaseState;
 use crate::settings::SettingsStore;
@@ -538,7 +538,7 @@ fn should_write_plain_for_paste(
         || kind == ClipboardKind::Files && paste_files_as_path
 }
 
-/// 按设置决定是否把复制 / 粘贴历史记录计为一次复用。
+/// 使用频率排序下，将从历史复制或粘贴计为一次复用，并通知列表刷新。
 async fn mark_item_reused_if_enabled(
     app: &AppHandle,
     pool: &SqlitePool,
@@ -546,7 +546,7 @@ async fn mark_item_reused_if_enabled(
     kind: ClipboardKind,
 ) -> Result<()> {
     let settings = app.state::<SettingsStore>().snapshot();
-    if !settings.clipboard.content.update_on_reuse {
+    if settings.clipboard.content.sort != ClipboardItemSort::UseCount {
         return Ok(());
     }
 
@@ -556,7 +556,7 @@ async fn mark_item_reused_if_enabled(
         serde_json::json!({
             "id": id,
             "kind": kind,
-            "deduplicated": true,
+            "reused": true,
         }),
     ) {
         log::warn!("emit {CLIPBOARD_UPDATED_EVENT} after item reuse failed: {err}");

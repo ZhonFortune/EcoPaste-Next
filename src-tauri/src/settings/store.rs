@@ -341,7 +341,6 @@ mod tests {
         assert!(parsed.clipboard.content.delete_favorite_confirm);
         assert!(!parsed.clipboard.content.delete_pinned_items);
         assert!(parsed.clipboard.content.delete_pinned_confirm);
-        assert!(!parsed.clipboard.content.update_on_reuse);
         assert_eq!(parsed.clipboard.history.cleanup_interval_hours, 0);
         assert!(parsed.clipboard.window.scroll_to_top_on_open);
         assert_eq!(
@@ -424,5 +423,20 @@ mod tests {
         settings.clipboard.window.select_group_on_open = "invalid".to_owned();
 
         assert!(validate_settings(&settings).is_err());
+    }
+
+    #[test]
+    fn legacy_reuse_setting_is_ignored_without_changing_sort() {
+        let legacy = r#"{"clipboard":{"content":{"sort":"useCountDesc","updateOnReuse":false}}}"#;
+        let parsed: Settings = serde_json::from_str(legacy).unwrap();
+
+        assert_eq!(
+            parsed.clipboard.content.sort,
+            crate::db::models::ClipboardItemSort::UseCount
+        );
+        let serialized = serde_json::to_value(parsed).unwrap();
+        assert!(serialized["clipboard"]["content"]
+            .get("updateOnReuse")
+            .is_none());
     }
 }

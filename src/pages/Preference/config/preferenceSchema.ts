@@ -326,15 +326,6 @@ export const preferenceTabs: PreferenceTab[] = [
           },
           {
             control: { type: "switch" },
-            id: "copy.updateOnReuse",
-            keywords: ["copy", "paste", "reuse", "sort", "frequency"],
-            path: ["clipboard", "content", "updateOnReuse"],
-            value: (settings) => {
-              return settings.clipboard.content.updateOnReuse;
-            },
-          },
-          {
-            control: { type: "switch" },
             id: "copy.sound",
             keywords: ["sound", "feedback", "copy"],
             path: ["clipboard", "feedback", "copySound"],
