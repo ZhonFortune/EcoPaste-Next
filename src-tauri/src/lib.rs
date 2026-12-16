@@ -12,7 +12,6 @@ mod i18n;
 mod keyboard;
 mod keystroke;
 mod menu;
-#[cfg(target_os = "windows")]
 mod mouse;
 mod settings;
 mod shortcut;

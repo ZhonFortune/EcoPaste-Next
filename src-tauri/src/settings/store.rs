@@ -316,12 +316,18 @@ mod tests {
 
     #[test]
     fn missing_fields_fall_back_to_defaults() {
-        let partial = r#"{"general": {"autoStart": true}}"#;
+        let partial =
+            r#"{"general": {"autoStart": true}, "shortcuts": {"openPreference": "Alt+O"}}"#;
         let parsed: Settings = serde_json::from_str(partial).unwrap();
         assert!(parsed.general.auto_start);
         assert!(!parsed.general.run_as_admin);
         assert!(parsed.general.tray_icon, "default kept");
         assert_eq!(parsed.shortcuts.open_clipboard, "Alt+C");
+        assert_eq!(parsed.shortcuts.open_preference, "Alt+O");
+        assert_eq!(
+            parsed.shortcuts.open_clipboard_mouse,
+            crate::settings::ClipboardMouseButton::Disabled
+        );
         assert_eq!(
             parsed.update.frequency,
             crate::settings::UpdateFrequency::Daily

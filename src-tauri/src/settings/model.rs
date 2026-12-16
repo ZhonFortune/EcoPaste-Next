@@ -122,6 +122,7 @@ impl Language {
 pub struct Shortcuts {
     /// 全局：唤起剪贴板窗口。
     pub open_clipboard: String,
+    pub open_clipboard_mouse: ClipboardMouseButton,
     /// 全局：打开偏好设置窗口。
     pub open_preference: String,
     /// 仅 Windows：用 Win+V 唤起剪贴板窗口，替代系统剪贴板历史面板。默认关闭。
@@ -132,10 +133,22 @@ impl Default for Shortcuts {
     fn default() -> Self {
         Self {
             open_clipboard: "Alt+C".into(),
+            open_clipboard_mouse: ClipboardMouseButton::Disabled,
             open_preference: "Alt+X".into(),
             win_v: false,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+#[repr(u8)]
+pub enum ClipboardMouseButton {
+    #[default]
+    Disabled = 0,
+    Middle = 1,
+    Back = 2,
+    Forward = 4,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]

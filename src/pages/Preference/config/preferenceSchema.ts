@@ -29,6 +29,12 @@ const MIDDLE_CLICK_ACTION_OPTIONS = [
   { value: "singleClickCopy" },
   { value: "singleClickCopyPlain" },
 ];
+const OPEN_CLIPBOARD_MOUSE_OPTIONS = [
+  { value: "disabled" },
+  { value: "middle" },
+  { value: "back" },
+  { value: "forward" },
+];
 const CLIPBOARD_SORT_OPTIONS = [
   { value: "createdAtDesc" },
   { value: "updatedAtDesc" },
@@ -772,6 +778,15 @@ export const preferenceTabs: PreferenceTab[] = [
             path: ["shortcuts", "openClipboard"],
             value: (settings) => {
               return settings.shortcuts.openClipboard;
+            },
+          },
+          {
+            control: { options: OPEN_CLIPBOARD_MOUSE_OPTIONS, type: "select" },
+            id: "shortcuts.openClipboardMouse",
+            keywords: ["mouse", "middle", "side button", "open"],
+            path: ["shortcuts", "openClipboardMouse"],
+            value: (settings) => {
+              return settings.shortcuts.openClipboardMouse;
             },
           },
           {
