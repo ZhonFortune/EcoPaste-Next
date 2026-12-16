@@ -24,14 +24,15 @@ use crate::settings::{Capture, CaptureKind, Sensitive};
 /// 超过此长度的文本会被截断，前端列表只渲染摘要，预览/写回时再读完整 `content`。
 pub const SUMMARY_MAX_CHARS: usize = 256;
 
-/// 从纯文本生成列表摘要：trim 后按 [`SUMMARY_MAX_CHARS`] 字符截断。
-/// 输入空串返回 `None`。HTML/RTF 也用这个，输入是 OS 同时提供的纯文本，不解析富文本。
+/// 按 [`SUMMARY_MAX_CHARS`] 字符截断 OS 提供的纯文本摘要。纯空白内容保留空白供列表显示。
 fn make_summary(plain: &str) -> Option<String> {
-    let trimmed = plain.trim();
-    if trimmed.is_empty() {
+    if plain.is_empty() {
         return None;
     }
-    Some(trimmed.chars().take(SUMMARY_MAX_CHARS).collect())
+
+    let trimmed = plain.trim();
+    let preview = if trimmed.is_empty() { plain } else { trimmed };
+    Some(preview.chars().take(SUMMARY_MAX_CHARS).collect())
 }
 
 /// 当前平台标记。仅 macOS / Windows 双平台（见 AGENTS.md），其余 target 不应被编译进来。
@@ -76,14 +77,13 @@ fn files_to_content(files: &[String]) -> String {
 /// - plain：被顺序选中时，`content` = 纯文本，`sub_kind` = url/email/color/path 识别，
 ///   `search_text` 与 content 同串（统一由 FTS 索引 search_text）。
 ///
-/// 一律以 trim 后的纯文本作为「是否有可展示内容」的判据：纯文本为空就直接 `None`，
-/// 不管 HTML/RTF 源是否存在（只有样式/空白节点的源对用户没意义，列表也渲染不出来）。
+/// 纯文本表示为空串时跳过该载荷。保留原文中的空白供写回剪贴板。
 fn draft_from_text(text: &TextPayload, capture: &Capture, plain_only: bool) -> Option<Draft> {
     if !capture.text && !capture.html && !capture.rtf {
         return None;
     }
 
-    let plain = text.text.trim();
+    let plain = text.text.as_str();
     if plain.is_empty() {
         return None;
     }
@@ -834,11 +834,26 @@ mod tests {
     }
 
     #[test]
-    fn blank_text_yields_none() {
+    fn empty_text_yields_none() {
         let (_d, s) = store();
-        assert!(build_item(&s, &text_payload("  \n\t", None, None))
+        assert!(build_item(&s, &text_payload("", None, None))
             .unwrap()
             .is_none());
+    }
+
+    #[test]
+    fn plain_text_keeps_whitespace_for_writeback() {
+        let (_d, s) = store();
+        for (plain, summary) in [(" \r\n\t", " \r\n\t"), ("\ttext\r\n", "text")] {
+            let item = build_item(&s, &text_payload(plain, None, None))
+                .unwrap()
+                .unwrap();
+
+            assert_eq!(item.content, plain);
+            assert_eq!(item.search_text.as_deref(), Some(plain));
+            assert_eq!(item.summary.as_deref(), Some(summary));
+            assert_eq!(item.size, Some(plain.len() as i64));
+        }
     }
 
     // ---- 测试辅助 ----

@@ -4,6 +4,10 @@ import Highlight from "@/components/Highlight";
 import { clipboardViewState } from "@/stores/clipboardView";
 import { settingsState } from "@/stores/settings";
 import type { ClipboardItem } from "@/types/clipboard";
+import {
+  isClipboardWhitespace,
+  showClipboardWhitespace,
+} from "@/utils/clipboardWhitespace";
 import { cn } from "@/utils/cn";
 
 interface TextCardProps extends ClipboardItem {
@@ -27,6 +31,7 @@ const TextCard: FC<TextCardProps> = (props) => {
   const { clipboard } = useSnapshot(settingsState);
   const textMaxLines = clipboard.display.textMaxLines;
   const lineClampClass = textLineClampClass(textMaxLines);
+  const text = summary ?? "";
   const isOpenableLink =
     isLinkActive && (subKind === "url" || subKind === "email");
 
@@ -69,14 +74,18 @@ const TextCard: FC<TextCardProps> = (props) => {
         onMouseDown={handleLinkMouseDown}
         type="button"
       >
-        <Highlight keyword={keyword} text={summary ?? ""} />
+        <Highlight keyword={keyword} text={text} />
       </button>
     );
   }
 
   return (
     <div className={cn("whitespace-pre-wrap", lineClampClass)}>
-      <Highlight keyword={keyword} text={summary ?? ""} />
+      {isClipboardWhitespace(text) ? (
+        showClipboardWhitespace(text)
+      ) : (
+        <Highlight keyword={keyword} text={text} />
+      )}
     </div>
   );
 };

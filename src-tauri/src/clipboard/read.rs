@@ -231,7 +231,7 @@ fn read_optional(
 
 /// 判断文本载荷中是否实际带有指定文本族表示。
 fn text_contains_kind(text: &TextPayload, kind: CaptureKind) -> bool {
-    let has_plain = !text.text.trim().is_empty();
+    let has_plain = !text.text.is_empty();
 
     match kind {
         CaptureKind::Text => has_plain,
@@ -304,6 +304,18 @@ mod tests {
         assert!(!text_contains_kind(&text, CaptureKind::Html));
         assert!(!text_contains_kind(&text, CaptureKind::Rtf));
         assert!(!text_contains_kind(&text, CaptureKind::Text));
+    }
+
+    #[test]
+    fn whitespace_is_captureable_text() {
+        let text = TextPayload {
+            text: "\r\n\t ".to_owned(),
+            html: Some("<pre>\r\n\t </pre>".to_owned()),
+            rtf: None,
+        };
+
+        assert!(text_contains_kind(&text, CaptureKind::Text));
+        assert!(text_contains_kind(&text, CaptureKind::Html));
     }
 
     #[cfg(target_os = "windows")]
