@@ -1,12 +1,20 @@
 use std::cell::{Cell, RefCell};
 
+use core_foundation::base::TCFType;
+use core_foundation::dictionary::CFDictionary;
+use core_foundation::number::CFNumber;
 use core_foundation::runloop::{kCFRunLoopCommonModes, CFRunLoop, CFRunLoopSource};
 use core_graphics::display::CGDisplay;
 use core_graphics::event::{
     CGEvent, CGEventTap, CGEventTapLocation, CGEventTapOptions, CGEventTapPlacement, CGEventType,
     CallbackResult, EventField,
 };
-use objc2_app_kit::NSWindow;
+use core_graphics::geometry::CGRect;
+use core_graphics::window::{
+    copy_window_info, kCGNullWindowID, kCGWindowBounds, kCGWindowListExcludeDesktopElements,
+    kCGWindowListOptionOnScreenOnly, kCGWindowOwnerPID,
+};
+use objc2_app_kit::{NSWindow, NSWorkspace};
 use tauri::{AppHandle, Manager};
 
 use super::schedule_open_clipboard;
@@ -22,13 +30,15 @@ struct MouseTap {
 thread_local! {
     static MOUSE_TAP: RefCell<Option<MouseTap>> = const { RefCell::new(None) };
     static MIDDLE_CLICK_OPEN: Cell<bool> = const { Cell::new(false) };
+    static PAUSE_IN_FULLSCREEN: Cell<bool> = const { Cell::new(false) };
     static CONSUMED_MIDDLE_CLICK: Cell<bool> = const { Cell::new(false) };
 }
 
-pub fn set_middle_click_open(app: &AppHandle, enabled: bool) {
+pub fn set_middle_click_open(app: &AppHandle, enabled: bool, pause_in_fullscreen: bool) {
     let handle = app.clone();
     if let Err(err) = app.run_on_main_thread(move || {
         MIDDLE_CLICK_OPEN.set(enabled);
+        PAUSE_IN_FULLSCREEN.set(pause_in_fullscreen);
 
         if !enabled {
             remove_idle_tap();
@@ -116,6 +126,7 @@ fn handle_mouse_event(app: &AppHandle, kind: CGEventType, event: &CGEvent) -> Ca
     if matches!(kind, CGEventType::OtherMouseDown)
         && MIDDLE_CLICK_OPEN.get()
         && !clipboard_contains_point(app, event)
+        && !(PAUSE_IN_FULLSCREEN.get() && foreground_app_is_fullscreen())
     {
         CONSUMED_MIDDLE_CLICK.set(true);
         schedule_open_clipboard(app);
@@ -123,6 +134,54 @@ fn handle_mouse_event(app: &AppHandle, kind: CGEventType, event: &CGEvent) -> Ca
     }
 
     CallbackResult::Keep
+}
+
+/// 在 Quartz 的统一桌面坐标系中对比前台应用可见窗口与各显示器边界。
+fn foreground_app_is_fullscreen() -> bool {
+    let Some(app) = NSWorkspace::sharedWorkspace().frontmostApplication() else {
+        return false;
+    };
+    let pid = app.processIdentifier();
+    let Ok(displays) = CGDisplay::active_displays() else {
+        return false;
+    };
+    let Some(windows) = copy_window_info(
+        kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
+        kCGNullWindowID,
+    ) else {
+        return false;
+    };
+    let display_bounds: Vec<_> = displays
+        .iter()
+        .map(|&id| CGDisplay::new(id).bounds())
+        .collect();
+
+    windows.iter().any(|window| {
+        // Quartz 保证窗口列表元素为字典，OwnerPID 为 CFNumber，Bounds 为 CFDictionary。
+        let info: CFDictionary = unsafe { CFDictionary::wrap_under_get_rule((*window).cast()) };
+        let Some(owner) = info.find(unsafe { kCGWindowOwnerPID.cast() }) else {
+            return false;
+        };
+        let owner = unsafe { CFNumber::wrap_under_get_rule((*owner).cast()) };
+        if owner.to_i32() != Some(pid) {
+            return false;
+        }
+
+        let Some(bounds) = info.find(unsafe { kCGWindowBounds.cast() }) else {
+            return false;
+        };
+        let bounds = unsafe { CFDictionary::wrap_under_get_rule((*bounds).cast()) };
+        let Some(rect) = CGRect::from_dict_representation(&bounds) else {
+            return false;
+        };
+
+        display_bounds.iter().any(|display| {
+            (rect.origin.x - display.origin.x).abs() <= 1.0
+                && (rect.origin.y - display.origin.y).abs() <= 1.0
+                && (rect.size.width - display.size.width).abs() <= 1.0
+                && (rect.size.height - display.size.height).abs() <= 1.0
+        })
+    })
 }
 
 /// 通过异步任务派发清理，确保事件回调返回后才释放回调自身。

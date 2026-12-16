@@ -125,6 +125,8 @@ pub struct Shortcuts {
     /// 在剪贴板窗口外按中键时呼出窗口。
     #[serde(deserialize_with = "deserialize_open_clipboard_mouse")]
     pub open_clipboard_mouse: bool,
+    /// 中键呼出开启时，前台窗口全屏则放行中键。
+    pub pause_middle_click_in_fullscreen: bool,
     /// 全局：打开偏好设置窗口。
     pub open_preference: String,
     /// 仅 Windows：用 Win+V 唤起剪贴板窗口，替代系统剪贴板历史面板。默认关闭。
@@ -136,6 +138,7 @@ impl Default for Shortcuts {
         Self {
             open_clipboard: "Alt+C".into(),
             open_clipboard_mouse: false,
+            pause_middle_click_in_fullscreen: true,
             open_preference: "Alt+X".into(),
             win_v: false,
         }

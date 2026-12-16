@@ -86,6 +86,7 @@ export interface Appearance {
 export interface Shortcuts {
   openClipboard: string;
   openClipboardMouse: boolean;
+  pauseMiddleClickInFullscreen: boolean;
   openPreference: string;
   winV: boolean;
 }

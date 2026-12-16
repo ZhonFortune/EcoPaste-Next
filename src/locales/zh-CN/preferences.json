@@ -545,6 +545,10 @@
           "placeholder": "Alt+X",
           "title": "打开偏好设置窗口"
         },
+        "pauseMiddleClickInFullscreen": {
+          "description": "前台应用全屏时，鼠标中键交由该应用处理。",
+          "title": "全屏应用中暂停中键呼出"
+        },
         "winV": {
           "description": "按 Win+V 唤起 EcoPaste，替代 Windows 系统剪贴板历史面板。",
           "title": "接管 Win+V"

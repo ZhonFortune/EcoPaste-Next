@@ -91,7 +91,7 @@ pub fn suspend(app: &AppHandle) -> Result<()> {
     };
 
     if should_unregister {
-        mouse::set_middle_click_open(app, false);
+        mouse::set_middle_click_open(app, false, false);
         unregister_active(app)?;
     }
 
@@ -129,7 +129,11 @@ pub fn apply(app: &AppHandle, shortcuts: &Shortcuts) -> Result<()> {
         return Ok(());
     }
 
-    mouse::set_middle_click_open(app, shortcuts.open_clipboard_mouse);
+    mouse::set_middle_click_open(
+        app,
+        shortcuts.open_clipboard_mouse,
+        shortcuts.pause_middle_click_in_fullscreen,
+    );
 
     let desired: [(&'static str, &str); 2] = [
         ("open_clipboard", &shortcuts.open_clipboard),

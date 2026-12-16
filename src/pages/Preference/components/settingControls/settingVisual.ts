@@ -68,6 +68,7 @@ const SETTING_ICON_MAP: Record<string, string> = {
   "shortcuts.openClipboard": "i-lucide:clipboard",
   "shortcuts.openClipboardMouse": "i-lucide:mouse",
   "shortcuts.openPreference": "i-lucide:settings",
+  "shortcuts.pauseMiddleClickInFullscreen": "i-lucide:maximize",
   "shortcuts.winV": "i-lucide:clipboard-list",
   "source.excludedApps": "i-lucide:shield-ban",
   "window.idleDestroySeconds": "i-lucide:timer-reset",
