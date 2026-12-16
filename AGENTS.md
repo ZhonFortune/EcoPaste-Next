@@ -88,6 +88,11 @@ cargo clippy -- -D warnings
 cargo test
 ```
 
+## 交付前检查
+
+- 每次任务交付前，从仓库根目录运行 `git hook run pre-commit`。钩子通过 `lint-staged` 检查暂存区，运行前须确认本轮待交付内容已暂存，保留用户已有的暂存选择。
+- 钩子报错时，修复本轮问题并重跑，直到通过。执行钩子检查本身不创建提交，只有用户明确要求时才提交。
+
 ## Rust 约定
 
 - 命令与仓储函数使用 `async`，返回 `Result<T, AppError>`；`AppError` 序列化为 `{ kind, message }`。
