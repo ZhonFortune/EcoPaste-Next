@@ -537,14 +537,8 @@
           "title": "Open Clipboard Window"
         },
         "openClipboardMouse": {
-          "description": "Press the selected mouse button outside the clipboard window to open it. On macOS, this requires Accessibility permission.",
-          "options": {
-            "back": "Back Mouse Button",
-            "disabled": "Off",
-            "forward": "Forward Mouse Button",
-            "middle": "Middle Mouse Button"
-          },
-          "title": "Open Clipboard Window with Mouse"
+          "description": "Press the middle mouse button outside the clipboard window to open it. On macOS, this requires Accessibility permission.",
+          "title": "Open Clipboard Window with Middle Mouse Button"
         },
         "openPreference": {
           "description": "Open or hide the preferences window.",

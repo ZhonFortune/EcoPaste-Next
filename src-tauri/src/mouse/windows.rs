@@ -2,18 +2,16 @@ use std::ptr::null_mut;
 use std::sync::{LazyLock, Mutex, OnceLock};
 
 use tauri::{AppHandle, Manager};
-use winapi::shared::minwindef::{LPARAM, LRESULT, UINT, WORD, WPARAM};
+use winapi::shared::minwindef::{LPARAM, LRESULT, UINT, WPARAM};
 use winapi::shared::windef::{HWND, POINT, RECT};
 use winapi::um::processthreadsapi::GetCurrentThreadId;
 use winapi::um::winuser::{
     CallNextHookEx, GetMessageW, GetWindowRect, IsWindowVisible, PeekMessageW, PostThreadMessageW,
     SetWindowsHookExW, UnhookWindowsHookEx, MSG, MSLLHOOKSTRUCT, PM_NOREMOVE, WH_MOUSE_LL, WM_APP,
-    WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_RBUTTONDOWN, WM_XBUTTONDOWN, WM_XBUTTONUP,
-    XBUTTON1, XBUTTON2,
+    WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_RBUTTONDOWN,
 };
 
 use super::schedule_open_clipboard;
-use crate::settings::ClipboardMouseButton;
 use crate::window::{self, CLIPBOARD_WINDOW_LABEL};
 
 const CHECK_HOOK_IDLE: UINT = WM_APP;
@@ -27,15 +25,13 @@ struct HookState {
     starting: bool,
     outside_hide: bool,
     clipboard_hwnd: Option<isize>,
-    open_button: ClipboardMouseButton,
-    consumed_buttons: u8,
+    middle_click_open: bool,
+    consumed_middle_click: bool,
 }
 
 impl HookState {
     fn needs_hook(&self) -> bool {
-        self.outside_hide
-            || self.open_button != ClipboardMouseButton::Disabled
-            || self.consumed_buttons != 0
+        self.outside_hide || self.middle_click_open || self.consumed_middle_click
     }
 
     /// 保留线程 ID 直到实际卸钩，让快速显隐或设置切换继续复用同一条消息泵。
@@ -55,11 +51,11 @@ impl HookState {
     }
 }
 
-pub fn set_open_button(app: &AppHandle, button: ClipboardMouseButton) {
+pub fn set_middle_click_open(app: &AppHandle, enabled: bool) {
     let _ = APP_HANDLE.set(app.clone());
 
     let mut state = HOOK_STATE.lock().expect("mouse hook state poisoned");
-    state.open_button = button;
+    state.middle_click_open = enabled;
     state.refresh();
 }
 
@@ -119,7 +115,7 @@ fn run_hook() {
         let mut state = HOOK_STATE.lock().expect("mouse hook state poisoned");
         UnhookWindowsHookEx(hook);
         state.thread = None;
-        state.consumed_buttons = 0;
+        state.consumed_middle_click = false;
     }
 }
 
@@ -131,12 +127,7 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
     let msg = wparam as UINT;
     if !matches!(
         msg,
-        WM_LBUTTONDOWN
-            | WM_RBUTTONDOWN
-            | WM_MBUTTONDOWN
-            | WM_MBUTTONUP
-            | WM_XBUTTONDOWN
-            | WM_XBUTTONUP
+        WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_MBUTTONUP
     ) {
         return CallNextHookEx(null_mut(), code, wparam, lparam);
     }
@@ -147,7 +138,7 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
     if let Some(app) = APP_HANDLE.get() {
         let outside_hide = {
             let mut state = HOOK_STATE.lock().expect("mouse hook state poisoned");
-            if handle_open_button(app, &mut state, msg, data) {
+            if handle_middle_click(app, &mut state, msg, cursor) {
                 return 1;
             }
             state.outside_hide
@@ -162,46 +153,23 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
 }
 
 /// 窗外命中快捷键时拦截整次点击，避免把松开事件发送给前台应用或刚显示的面板。
-fn handle_open_button(
-    app: &AppHandle,
-    state: &mut HookState,
-    msg: UINT,
-    data: &MSLLHOOKSTRUCT,
-) -> bool {
-    let button = match msg {
-        WM_MBUTTONDOWN | WM_MBUTTONUP => ClipboardMouseButton::Middle,
-        WM_XBUTTONDOWN | WM_XBUTTONUP => match (data.mouseData >> 16) as WORD {
-            XBUTTON1 => ClipboardMouseButton::Back,
-            XBUTTON2 => ClipboardMouseButton::Forward,
-            _ => return false,
-        },
-        _ => return false,
-    };
-    let mask = button as u8;
-    let consumed = state.consumed_buttons & mask != 0;
-
-    if matches!(msg, WM_MBUTTONUP | WM_XBUTTONUP) {
-        if consumed {
-            state.consumed_buttons &= !mask;
+fn handle_middle_click(app: &AppHandle, state: &mut HookState, msg: UINT, cursor: POINT) -> bool {
+    match msg {
+        WM_MBUTTONUP if state.consumed_middle_click => {
+            state.consumed_middle_click = false;
             state.refresh();
+            true
         }
-
-        return consumed;
+        WM_MBUTTONDOWN if state.consumed_middle_click => true,
+        WM_MBUTTONDOWN
+            if state.middle_click_open
+                && !clipboard_contains_point(state.clipboard_hwnd, cursor) =>
+        {
+            state.consumed_middle_click = schedule_open_clipboard(app);
+            state.consumed_middle_click
+        }
+        _ => false,
     }
-
-    if consumed {
-        return true;
-    }
-
-    if state.open_button != button || clipboard_contains_point(state.clipboard_hwnd, data.pt) {
-        return false;
-    }
-
-    if schedule_open_clipboard(app) {
-        state.consumed_buttons |= mask;
-        return true;
-    }
-    false
 }
 
 /// 低级钩子线程直接读取原生窗口矩形，避免等待 WebView 主线程。

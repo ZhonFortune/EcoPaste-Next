@@ -10,8 +10,9 @@ use objc2_app_kit::NSWindow;
 use tauri::{AppHandle, Manager};
 
 use super::schedule_open_clipboard;
-use crate::settings::ClipboardMouseButton;
 use crate::window::CLIPBOARD_WINDOW_LABEL;
+
+const MIDDLE_MOUSE_BUTTON_NUMBER: i64 = 2;
 
 struct MouseTap {
     tap: CGEventTap<'static>,
@@ -20,16 +21,16 @@ struct MouseTap {
 
 thread_local! {
     static MOUSE_TAP: RefCell<Option<MouseTap>> = const { RefCell::new(None) };
-    static OPEN_BUTTON: Cell<ClipboardMouseButton> = const { Cell::new(ClipboardMouseButton::Disabled) };
-    static CONSUMED_BUTTONS: Cell<u8> = const { Cell::new(0) };
+    static MIDDLE_CLICK_OPEN: Cell<bool> = const { Cell::new(false) };
+    static CONSUMED_MIDDLE_CLICK: Cell<bool> = const { Cell::new(false) };
 }
 
-pub fn set_open_button(app: &AppHandle, button: ClipboardMouseButton) {
+pub fn set_middle_click_open(app: &AppHandle, enabled: bool) {
     let handle = app.clone();
     if let Err(err) = app.run_on_main_thread(move || {
-        OPEN_BUTTON.set(button);
+        MIDDLE_CLICK_OPEN.set(enabled);
 
-        if button == ClipboardMouseButton::Disabled {
+        if !enabled {
             remove_idle_tap();
         } else if MOUSE_TAP.with_borrow(Option::is_none) {
             install_tap(&handle);
@@ -68,7 +69,7 @@ fn install_tap(app: &AppHandle) {
 
 /// 停用时先等已拦截的点击结束，再移除事件源。
 fn remove_idle_tap() {
-    if OPEN_BUTTON.get() != ClipboardMouseButton::Disabled || CONSUMED_BUTTONS.get() != 0 {
+    if MIDDLE_CLICK_OPEN.get() || CONSUMED_MIDDLE_CLICK.get() {
         return;
     }
 
@@ -77,11 +78,11 @@ fn remove_idle_tap() {
     }
 }
 
-/// 仅拦截窗外的绑定按键，并拦截同一次点击的拖动和松开事件。
+/// 仅拦截窗外的中键快捷操作，以及同一次点击的拖动和松开事件。
 fn handle_mouse_event(app: &AppHandle, kind: CGEventType, event: &CGEvent) -> CallbackResult {
     match kind {
         CGEventType::TapDisabledByTimeout | CGEventType::TapDisabledByUserInput => {
-            CONSUMED_BUTTONS.set(0);
+            CONSUMED_MIDDLE_CLICK.set(false);
             MOUSE_TAP.with_borrow(|state| {
                 if let Some(tap) = state {
                     tap.tap.enable();
@@ -96,19 +97,16 @@ fn handle_mouse_event(app: &AppHandle, kind: CGEventType, event: &CGEvent) -> Ca
         _ => return CallbackResult::Keep,
     }
 
-    let button = match event.get_integer_value_field(EventField::MOUSE_EVENT_BUTTON_NUMBER) {
-        2 => ClipboardMouseButton::Middle,
-        3 => ClipboardMouseButton::Back,
-        4 => ClipboardMouseButton::Forward,
-        _ => return CallbackResult::Keep,
-    };
-    let mask = button as u8;
-    let consumed = CONSUMED_BUTTONS.get();
+    if event.get_integer_value_field(EventField::MOUSE_EVENT_BUTTON_NUMBER)
+        != MIDDLE_MOUSE_BUTTON_NUMBER
+    {
+        return CallbackResult::Keep;
+    }
 
-    if consumed & mask != 0 {
+    if CONSUMED_MIDDLE_CLICK.get() {
         if matches!(kind, CGEventType::OtherMouseUp) {
-            CONSUMED_BUTTONS.set(consumed & !mask);
-            if OPEN_BUTTON.get() == ClipboardMouseButton::Disabled {
+            CONSUMED_MIDDLE_CLICK.set(false);
+            if !MIDDLE_CLICK_OPEN.get() {
                 schedule_remove_idle_tap(app);
             }
         }
@@ -116,10 +114,10 @@ fn handle_mouse_event(app: &AppHandle, kind: CGEventType, event: &CGEvent) -> Ca
     }
 
     if matches!(kind, CGEventType::OtherMouseDown)
-        && OPEN_BUTTON.get() == button
+        && MIDDLE_CLICK_OPEN.get()
         && !clipboard_contains_point(app, event)
     {
-        CONSUMED_BUTTONS.set(consumed | mask);
+        CONSUMED_MIDDLE_CLICK.set(true);
         schedule_open_clipboard(app);
         return CallbackResult::Drop;
     }
