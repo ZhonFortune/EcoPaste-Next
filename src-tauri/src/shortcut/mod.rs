@@ -11,7 +11,8 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutEvent, ShortcutState};
 
 use crate::core::{AppError, Result};
-use crate::settings::{SettingsStore, Shortcuts};
+use crate::mouse;
+use crate::settings::{ClipboardMouseButton, SettingsStore, Shortcuts};
 use crate::window::{self, CLIPBOARD_WINDOW_LABEL, PREFERENCE_WINDOW_LABEL};
 
 #[cfg(target_os = "windows")]
@@ -90,6 +91,7 @@ pub fn suspend(app: &AppHandle) -> Result<()> {
     };
 
     if should_unregister {
+        mouse::set_open_button(app, ClipboardMouseButton::Disabled);
         unregister_active(app)?;
     }
 
@@ -126,6 +128,8 @@ pub fn apply(app: &AppHandle, shortcuts: &Shortcuts) -> Result<()> {
     if is_suspended(app) {
         return Ok(());
     }
+
+    mouse::set_open_button(app, shortcuts.open_clipboard_mouse);
 
     let desired: [(&'static str, &str); 2] = [
         ("open_clipboard", &shortcuts.open_clipboard),

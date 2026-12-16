@@ -85,6 +85,7 @@ export interface Appearance {
 
 export interface Shortcuts {
   openClipboard: string;
+  openClipboardMouse: "disabled" | "middle" | "back" | "forward";
   openPreference: string;
   winV: boolean;
 }

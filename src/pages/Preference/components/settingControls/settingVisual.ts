@@ -66,6 +66,7 @@ const SETTING_ICON_MAP: Record<string, string> = {
   "sensitive.collectSecrets": "i-lucide:key-round",
   "sensitive.redactSecrets": "i-lucide:scan-eye",
   "shortcuts.openClipboard": "i-lucide:clipboard",
+  "shortcuts.openClipboardMouse": "i-lucide:mouse",
   "shortcuts.openPreference": "i-lucide:settings",
   "shortcuts.winV": "i-lucide:clipboard-list",
   "source.excludedApps": "i-lucide:shield-ban",

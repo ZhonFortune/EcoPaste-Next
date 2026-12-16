@@ -536,6 +536,16 @@
           "placeholder": "Alt+C",
           "title": "打开剪贴板窗口"
         },
+        "openClipboardMouse": {
+          "description": "在剪贴板窗口外按下所选鼠标键即可呼出窗口。macOS 需要辅助功能权限。",
+          "options": {
+            "back": "鼠标侧键（后退）",
+            "disabled": "关闭",
+            "forward": "鼠标侧键（前进）",
+            "middle": "鼠标中键"
+          },
+          "title": "用鼠标呼出剪贴板窗口"
+        },
         "openPreference": {
           "description": "打开或隐藏偏好设置窗口。",
           "placeholder": "Alt+X",
