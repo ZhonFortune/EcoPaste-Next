@@ -44,7 +44,12 @@ export type PreferenceControl =
       kind: "accessibility" | "fullDiskAccess" | "runAsAdministrator";
     }
   | { type: "segmented"; options: PreferenceOption[] }
-  | { type: "select"; options: PreferenceOption[]; mode?: "multiple" }
+  | {
+      type: "select";
+      options: PreferenceOption[];
+      mode?: "multiple";
+      popupMatchSelectWidth?: boolean;
+    }
   | { type: "clipboardGroupSelect" }
   | {
       type: "sortableTree";

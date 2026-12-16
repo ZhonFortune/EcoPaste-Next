@@ -781,7 +781,11 @@ export const preferenceTabs: PreferenceTab[] = [
             },
           },
           {
-            control: { options: OPEN_CLIPBOARD_MOUSE_OPTIONS, type: "select" },
+            control: {
+              options: OPEN_CLIPBOARD_MOUSE_OPTIONS,
+              popupMatchSelectWidth: false,
+              type: "select",
+            },
             id: "shortcuts.openClipboardMouse",
             keywords: ["mouse", "middle", "side button", "open"],
             path: ["shortcuts", "openClipboardMouse"],
