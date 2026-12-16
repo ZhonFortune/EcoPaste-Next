@@ -12,6 +12,10 @@ import AssetImage from "@/components/AssetImage";
 import VirtuosoScroller, {
   type VirtuosoScrollerChildrenProps,
 } from "@/components/VirtuosoScroller";
+import {
+  isClipboardWhitespace,
+  showClipboardWhitespace,
+} from "@/utils/clipboardWhitespace";
 import { cn } from "@/utils/cn";
 import { PREVIEW_TEXT_SOFT_WRAP_CHARS } from "../constants";
 
@@ -100,8 +104,10 @@ const TextViewer: FC<PayloadViewerProps> = (props) => {
   const { payload } = props;
   const { t } = useTranslation("preview");
   const text = payload.text ?? "";
-  const rows = useMemo(() => {
-    return buildTextPreviewRows(text);
+  const { rows, whitespaceOnly } = useMemo(() => {
+    const whitespaceOnly = isClipboardWhitespace(text);
+
+    return { rows: buildTextPreviewRows(text, whitespaceOnly), whitespaceOnly };
   }, [text]);
 
   if (text.length === 0) {
@@ -137,10 +143,11 @@ const TextViewer: FC<PayloadViewerProps> = (props) => {
 
   function renderTextRow(index: number) {
     const row = rows[index] ?? "";
+    const displayText = whitespaceOnly ? showClipboardWhitespace(row) : row;
 
     return (
       <div className="min-h-5.5 whitespace-pre px-4 font-mono text-xs leading-5.5">
-        {row.length === 0 ? " " : row}
+        {displayText || " "}
       </div>
     );
   }
@@ -309,10 +316,11 @@ const FilePreviewRow: FC<FilePreviewRowProps> = (props) => {
 /**
  * 将长文本拆成虚拟行，超长单行按固定字符数软切块。
  */
-function buildTextPreviewRows(text: string) {
+function buildTextPreviewRows(text: string, whitespaceOnly: boolean) {
   const rows: string[] = [];
+  const lines = whitespaceOnly ? [text] : text.split("\n");
 
-  for (const line of text.split("\n")) {
+  for (const line of lines) {
     if (line.length === 0) {
       rows.push("");
       continue;

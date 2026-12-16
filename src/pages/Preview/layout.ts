@@ -4,6 +4,7 @@ import type {
   ClipboardPreviewRect,
   ClipboardPreviewState,
 } from "@/commands";
+import { isClipboardWhitespace } from "@/utils/clipboardWhitespace";
 import {
   PREVIEW_EMPTY_CONTENT_HEIGHT,
   PREVIEW_FILE_MORE_FOOTER_HEIGHT,
@@ -272,6 +273,9 @@ function resolveFilesPanelSize(
  */
 function countTextPreviewRows(text: string) {
   if (text.length === 0) return 0;
+  if (isClipboardWhitespace(text)) {
+    return Math.ceil(text.length / PREVIEW_TEXT_SOFT_WRAP_CHARS);
+  }
 
   let rowCount = 0;
   for (const line of text.split("\n")) {
