@@ -122,7 +122,9 @@ impl Language {
 pub struct Shortcuts {
     /// 全局：唤起剪贴板窗口。
     pub open_clipboard: String,
-    pub open_clipboard_mouse: ClipboardMouseButton,
+    /// 在剪贴板窗口外按中键时呼出窗口。
+    #[serde(deserialize_with = "deserialize_open_clipboard_mouse")]
+    pub open_clipboard_mouse: bool,
     /// 全局：打开偏好设置窗口。
     pub open_preference: String,
     /// 仅 Windows：用 Win+V 唤起剪贴板窗口，替代系统剪贴板历史面板。默认关闭。
@@ -133,22 +135,38 @@ impl Default for Shortcuts {
     fn default() -> Self {
         Self {
             open_clipboard: "Alt+C".into(),
-            open_clipboard_mouse: ClipboardMouseButton::Disabled,
+            open_clipboard_mouse: false,
             open_preference: "Alt+X".into(),
             win_v: false,
         }
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-#[repr(u8)]
-pub enum ClipboardMouseButton {
-    #[default]
-    Disabled = 0,
-    Middle = 1,
-    Back = 2,
-    Forward = 4,
+/// 保留旧配置中的中键绑定，已移除的侧键绑定回落为关闭。
+fn deserialize_open_clipboard_mouse<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    enum LegacyButton {
+        Disabled,
+        Middle,
+        Back,
+        Forward,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum MouseSetting {
+        Enabled(bool),
+        Legacy(LegacyButton),
+    }
+
+    Ok(match MouseSetting::deserialize(deserializer)? {
+        MouseSetting::Enabled(enabled) => enabled,
+        MouseSetting::Legacy(button) => matches!(button, LegacyButton::Middle),
+    })
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]

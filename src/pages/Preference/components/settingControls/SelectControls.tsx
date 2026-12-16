@@ -67,7 +67,6 @@ export const SelectControl: FC<SelectControlProps> = (props) => {
       mode={setting.control.mode}
       onChange={handleChange}
       options={options}
-      popupMatchSelectWidth={setting.control.popupMatchSelectWidth}
       value={value as string | number | string[] | number[]}
     />
   );

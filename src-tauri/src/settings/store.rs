@@ -324,10 +324,7 @@ mod tests {
         assert!(parsed.general.tray_icon, "default kept");
         assert_eq!(parsed.shortcuts.open_clipboard, "Alt+C");
         assert_eq!(parsed.shortcuts.open_preference, "Alt+O");
-        assert_eq!(
-            parsed.shortcuts.open_clipboard_mouse,
-            crate::settings::ClipboardMouseButton::Disabled
-        );
+        assert!(!parsed.shortcuts.open_clipboard_mouse);
         assert_eq!(
             parsed.update.frequency,
             crate::settings::UpdateFrequency::Daily
@@ -430,6 +427,27 @@ mod tests {
         settings.clipboard.window.select_group_on_open = "invalid".to_owned();
 
         assert!(validate_settings(&settings).is_err());
+    }
+
+    #[test]
+    fn legacy_mouse_shortcut_preserves_only_middle_click() {
+        for (button, enabled) in [
+            ("middle", true),
+            ("disabled", false),
+            ("back", false),
+            ("forward", false),
+        ] {
+            let legacy = serde_json::json!({ "shortcuts": { "openClipboardMouse": button } });
+            let parsed: Settings = serde_json::from_value(legacy).unwrap();
+            assert_eq!(parsed.shortcuts.open_clipboard_mouse, enabled);
+
+            let serialized = serde_json::to_value(&parsed).unwrap();
+            assert_eq!(serialized["shortcuts"]["openClipboardMouse"], enabled);
+            assert_eq!(
+                serde_json::from_value::<Settings>(serialized).unwrap(),
+                parsed
+            );
+        }
     }
 
     #[test]

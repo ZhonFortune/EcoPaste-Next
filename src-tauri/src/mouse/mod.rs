@@ -10,9 +10,9 @@ mod macos;
 mod windows;
 
 #[cfg(target_os = "macos")]
-pub use macos::set_open_button;
+pub use macos::set_middle_click_open;
 #[cfg(target_os = "windows")]
-pub use windows::{disable_outside_click_hide, enable_outside_click_hide, set_open_button};
+pub use windows::{disable_outside_click_hide, enable_outside_click_hide, set_middle_click_open};
 
 /// 把窗口定位和显示交给主线程。
 #[cfg(target_os = "macos")]
