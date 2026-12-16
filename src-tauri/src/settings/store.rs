@@ -325,6 +325,7 @@ mod tests {
         assert_eq!(parsed.shortcuts.open_clipboard, "Alt+C");
         assert_eq!(parsed.shortcuts.open_preference, "Alt+O");
         assert!(!parsed.shortcuts.open_clipboard_mouse);
+        assert!(parsed.shortcuts.pause_middle_click_in_fullscreen);
         assert_eq!(
             parsed.update.frequency,
             crate::settings::UpdateFrequency::Daily

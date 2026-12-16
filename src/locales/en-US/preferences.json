@@ -545,6 +545,10 @@
           "placeholder": "Alt+X",
           "title": "Open Preferences Window"
         },
+        "pauseMiddleClickInFullscreen": {
+          "description": "Let the foreground app handle middle clicks while it is full screen.",
+          "title": "Pause Middle-Click Shortcut in Full Screen"
+        },
         "winV": {
           "description": "Press Win+V to summon EcoPaste instead of the Windows clipboard history panel.",
           "title": "Take Over Win+V"

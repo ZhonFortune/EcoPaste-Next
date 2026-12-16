@@ -784,6 +784,18 @@ export const preferenceTabs: PreferenceTab[] = [
             },
           },
           {
+            control: { type: "switch" },
+            disabledWhen: (settings) => {
+              return !settings.shortcuts.openClipboardMouse;
+            },
+            id: "shortcuts.pauseMiddleClickInFullscreen",
+            keywords: ["fullscreen", "game", "mouse", "middle click"],
+            path: ["shortcuts", "pauseMiddleClickInFullscreen"],
+            value: (settings) => {
+              return settings.shortcuts.pauseMiddleClickInFullscreen;
+            },
+          },
+          {
             control: { type: "shortcutRecorder" },
             id: "shortcuts.openPreference",
             keywords: ["shortcut", "hotkey", "preference"],

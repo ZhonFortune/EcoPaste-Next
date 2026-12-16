@@ -6,9 +6,11 @@ use winapi::shared::minwindef::{LPARAM, LRESULT, UINT, WPARAM};
 use winapi::shared::windef::{HWND, POINT, RECT};
 use winapi::um::processthreadsapi::GetCurrentThreadId;
 use winapi::um::winuser::{
-    CallNextHookEx, GetMessageW, GetWindowRect, IsWindowVisible, PeekMessageW, PostThreadMessageW,
-    SetWindowsHookExW, UnhookWindowsHookEx, MSG, MSLLHOOKSTRUCT, PM_NOREMOVE, WH_MOUSE_LL, WM_APP,
-    WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_RBUTTONDOWN,
+    CallNextHookEx, ClientToScreen, GetClientRect, GetForegroundWindow, GetMessageW,
+    GetMonitorInfoW, GetWindowRect, IsWindowVisible, MonitorFromWindow, PeekMessageW,
+    PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, MONITORINFO, MONITOR_DEFAULTTONULL,
+    MSG, MSLLHOOKSTRUCT, PM_NOREMOVE, WH_MOUSE_LL, WM_APP, WM_LBUTTONDOWN, WM_MBUTTONDOWN,
+    WM_MBUTTONUP, WM_RBUTTONDOWN,
 };
 
 use super::schedule_open_clipboard;
@@ -26,6 +28,7 @@ struct HookState {
     outside_hide: bool,
     clipboard_hwnd: Option<isize>,
     middle_click_open: bool,
+    pause_in_fullscreen: bool,
     consumed_middle_click: bool,
 }
 
@@ -51,11 +54,12 @@ impl HookState {
     }
 }
 
-pub fn set_middle_click_open(app: &AppHandle, enabled: bool) {
+pub fn set_middle_click_open(app: &AppHandle, enabled: bool, pause_in_fullscreen: bool) {
     let _ = APP_HANDLE.set(app.clone());
 
     let mut state = HOOK_STATE.lock().expect("mouse hook state poisoned");
     state.middle_click_open = enabled;
+    state.pause_in_fullscreen = pause_in_fullscreen;
     state.refresh();
 }
 
@@ -163,12 +167,45 @@ fn handle_middle_click(app: &AppHandle, state: &mut HookState, msg: UINT, cursor
         WM_MBUTTONDOWN if state.consumed_middle_click => true,
         WM_MBUTTONDOWN
             if state.middle_click_open
-                && !clipboard_contains_point(state.clipboard_hwnd, cursor) =>
+                && !clipboard_contains_point(state.clipboard_hwnd, cursor)
+                && !(state.pause_in_fullscreen && foreground_window_is_fullscreen()) =>
         {
             state.consumed_middle_click = schedule_open_clipboard(app);
             state.consumed_middle_click
         }
         _ => false,
+    }
+}
+
+/// 比较前台窗口的客户区和显示器边界，带标题栏的普通最大化窗口不算全屏。
+fn foreground_window_is_fullscreen() -> bool {
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_null() {
+            return false;
+        }
+
+        let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL);
+        let mut info: MONITORINFO = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        let mut client: RECT = std::mem::zeroed();
+        if monitor.is_null()
+            || GetMonitorInfoW(monitor, &mut info) == 0
+            || GetClientRect(hwnd, &mut client) == 0
+        {
+            return false;
+        }
+
+        let mut origin = POINT { x: 0, y: 0 };
+        if ClientToScreen(hwnd, &mut origin) == 0 {
+            return false;
+        }
+
+        let screen = info.rcMonitor;
+        origin.x <= screen.left
+            && origin.y <= screen.top
+            && origin.x + client.right >= screen.right
+            && origin.y + client.bottom >= screen.bottom
     }
 }
 
