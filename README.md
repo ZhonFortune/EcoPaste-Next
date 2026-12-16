@@ -3,7 +3,7 @@
 
 # EcoPaste
 
-**A local-first clipboard manager for macOS and Windows.**<br>
+**A local-first clipboard manager for Windows.**<br>
 **A community-maintained continuation of the original Tauri version of [EcoPaste](https://github.com/EcoPasteHub/EcoPaste).**
 
 English | [简体中文](./README.zh-CN.md)
@@ -13,15 +13,14 @@ English | [简体中文](./README.zh-CN.md)
   <img alt="Tauri v2" src="https://img.shields.io/badge/Tauri-v2-24c8db?style=flat-square" />
   <img alt="Rust first" src="https://img.shields.io/badge/Rust-first-b7410e?style=flat-square" />
   <img alt="React 19" src="https://img.shields.io/badge/React-19-61dafb?style=flat-square" />
-  <img alt="macOS" src="https://img.shields.io/badge/macOS-supported-000000?style=flat-square&logo=apple&logoColor=white" />
   <img alt="Windows" src="https://img.shields.io/badge/Windows-supported-0078d4?style=flat-square&logo=windows&logoColor=white" />
 </div>
 
 ## About
 
-EcoPaste-Next is an unofficial, community-maintained continuation of the original Tauri-based EcoPaste codebase. It is not an official EcoPaste release, is not endorsed by the upstream maintainers, and does not continue the separate Nsgo-based rewrite that the original author is working on.
+EcoPaste-Next is an unofficial, community-maintained continuation of the original Tauri-based EcoPaste. [Upstream EcoPaste](https://github.com/EcoPasteHub/EcoPaste) has completed its NSGo rewrite and now releases for macOS only. EcoPaste-Next continues to provide Windows installers.
 
-It keeps clipboard history on your device and provides search, shortcuts, and backups on macOS and Windows.
+It keeps clipboard history on your device and provides search, shortcuts, and backups.
 
 ## Features
 
@@ -38,10 +37,9 @@ It keeps clipboard history on your device and provides search, shortcuts, and ba
 
 ## Getting Started
 
-Download installers only from [EcoPaste-Next Releases](https://github.com/ZhonFortune/EcoPaste-Next/releases). **Check for Updates** looks for the latest release from this repository. If a newer version is available, open its release page to download and install it manually. EcoPaste-Next does not use upstream update servers or signing keys.
+Download the Windows installer for your architecture (`x64` or `arm64`) from [EcoPaste-Next Releases](https://github.com/ZhonFortune/EcoPaste-Next/releases).
 
-- **Windows:** Installers do not have an Authenticode signature. Microsoft Defender SmartScreen may warn or block installation; your security settings and organization policies still apply.
-- **macOS:** Builds do not have a Developer ID signature or Apple notarization. Gatekeeper may prevent them from opening.
+The installers are unsigned. Microsoft Defender SmartScreen may warn or block installation.
 
 EcoPaste-Next is the project name; the installed app is still named EcoPaste. Keeping the original app identifier lets the app use the existing EcoPaste data directory without a manual transfer. Install it as a replacement, not alongside the upstream app. Back up your clipboard history before switching versions.
 

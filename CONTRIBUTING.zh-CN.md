@@ -6,14 +6,8 @@
 
 ## 项目状态
 
-EcoPaste 已进入正式发布通道。后续变更应直接演进当前应用；涉及已发布用户数据的存储、设置或数据库契约变化时，需要提供
-migration 或升级处理。
-
-## 平台范围
-
-EcoPaste 仅支持 macOS 与 Windows。
-
-Linux 不在支持范围内，新增代码、依赖、构建产物和文档都应聚焦 macOS 与 Windows。
+[上游 EcoPaste](https://github.com/EcoPasteHub/EcoPaste) 已完成 NSGo 重构，目前仅发布 macOS 版本。
+EcoPaste-Next 延续原 Tauri 代码库。变更已发布的存储、设置或数据库契约时，必须提供迁移或升级处理。
 
 ## 修改代码前
 

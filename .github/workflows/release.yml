@@ -128,17 +128,16 @@ jobs:
             exit 1
           fi
 
-  build-macos-apple:
-    name: Build MacOS-Apple
+  build-windows-x64:
+    name: Build Windows-x64
     needs: prepare
-    runs-on: macos-latest
+    runs-on: windows-latest
     permissions: &build-permissions
       contents: write
     env:
-      PLATFORM: macos-latest
-      BUILD_TARGET: aarch64-apple-darwin
-      ASSET_PLATFORM: macos
-      ASSET_ARCH: arm64
+      PLATFORM: windows-latest
+      BUILD_TARGET: x86_64-pc-windows-msvc
+      ASSET_ARCH: x64
     steps: &release-build
       - uses: actions/checkout@v6
         with:
@@ -162,7 +161,7 @@ jobs:
       - name: Build installers
         env:
           ECOPASTE_RELEASE_CHANNEL: ${{ needs.prepare.outputs.channel }}
-        run: pnpm tauri build --ci --target ${{ env.BUILD_TARGET }} -- --locked
+        run: pnpm tauri build --ci --target ${{ env.BUILD_TARGET }} --bundles nsis -- --locked
       - name: Name and upload release assets
         shell: bash
         env:
@@ -170,35 +169,20 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
         run: |
-          set -eo pipefail
+          set -euo pipefail
           shopt -s nullglob
-          bundle="src-tauri/target/$BUILD_TARGET/release/bundle"
-          asset_tag="$(printf '%s' "$RELEASE_TAG" | tr '[:upper:]' '[:lower:]')"
-          asset="release-assets/ecopaste_${ASSET_PLATFORM}_${ASSET_ARCH}_${asset_tag}"
-          mkdir -p release-assets
-
-          if [[ "$ASSET_PLATFORM" == windows ]]; then
-            installers=("$bundle"/nsis/*.exe)
-            if [[ "${#installers[@]}" != 1 ]]; then
-              echo '::error::Expected exactly one Windows installer.'
-              exit 1
-            fi
-            cp "${installers[0]}" "$asset.exe"
-            assets=("$asset.exe")
-          else
-            installers=("$bundle"/dmg/*.dmg)
-            apps=("$bundle"/macos/*.app)
-            if [[ "${#installers[@]}" != 1 || "${#apps[@]}" != 1 ]]; then
-              echo '::error::Expected exactly one macOS disk image and application bundle.'
-              exit 1
-            fi
-            cp "${installers[0]}" "$asset.dmg"
-            tar -czf "$asset.tar.gz" -C "$bundle/macos" "${apps[0]##*/}"
-            assets=("$asset.dmg" "$asset.tar.gz")
+          installers=("src-tauri/target/$BUILD_TARGET/release/bundle/nsis/"*.exe)
+          if [[ "${#installers[@]}" != 1 ]]; then
+            echo '::error::Expected exactly one Windows installer.'
+            exit 1
           fi
+          version="$(node -p "require('./package.json').version")"
+          asset="release-assets/EcoPaste_Window_${ASSET_ARCH}_${version}.exe"
+          mkdir -p release-assets
+          cp "${installers[0]}" "$asset"
 
           for attempt in 1 2 3; do
-            if gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber; then
+            if gh release upload "$RELEASE_TAG" "$asset" --clobber; then
               exit 0
             fi
             if [[ "$attempt" != 3 ]]; then
@@ -206,30 +190,6 @@ jobs:
             fi
           done
           exit 1
-
-  build-macos-intel:
-    name: Build MacOS-Intel
-    needs: prepare
-    runs-on: macos-latest
-    permissions: *build-permissions
-    env:
-      PLATFORM: macos-latest
-      BUILD_TARGET: x86_64-apple-darwin
-      ASSET_PLATFORM: macos
-      ASSET_ARCH: x64
-    steps: *release-build
-
-  build-windows-x64:
-    name: Build Windows-x64
-    needs: prepare
-    runs-on: windows-latest
-    permissions: *build-permissions
-    env:
-      PLATFORM: windows-latest
-      BUILD_TARGET: x86_64-pc-windows-msvc
-      ASSET_PLATFORM: windows
-      ASSET_ARCH: x64
-    steps: *release-build
 
   build-windows-arm64:
     name: Build Windows-arm64
@@ -239,13 +199,12 @@ jobs:
     env:
       PLATFORM: windows-latest
       BUILD_TARGET: aarch64-pc-windows-msvc
-      ASSET_PLATFORM: windows
       ASSET_ARCH: arm64
     steps: *release-build
 
   publish:
     name: Publish
-    needs: [prepare, build-macos-apple, build-macos-intel, build-windows-x64, build-windows-arm64]
+    needs: [prepare, build-windows-x64, build-windows-arm64]
     runs-on: ubuntu-latest
     permissions:
       contents: write

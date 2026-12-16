@@ -59,14 +59,14 @@ jobs:
       - run: pnpm lint
       - run: pnpm tsc
 
-  backend-macos:
-    name: Rust Checks - MacOS
+  backend-windows:
+    name: Rust Checks - Windows
     needs: changes
-    if: &rust-changed needs.changes.outputs.rust == 'true'
-    runs-on: macos-latest
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: windows-latest
     env:
-      PLATFORM: macos-latest
-    steps: &rust-checks
+      PLATFORM: windows-latest
+    steps:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@1.96.0
         with:
@@ -90,11 +90,3 @@ jobs:
       - run: cargo test --locked --all-targets --all-features
         working-directory: src-tauri
 
-  backend-windows:
-    name: Rust Checks - Windows
-    needs: changes
-    if: *rust-changed
-    runs-on: windows-latest
-    env:
-      PLATFORM: windows-latest
-    steps: *rust-checks

@@ -8,16 +8,10 @@ expectations for code and documentation changes.
 
 ## Project Status
 
-EcoPaste has entered its stable release line. Future changes should evolve the
-current app directly and include migrations or upgrade handling for released
-user data when storage, settings, or database contracts change.
-
-## Platform Scope
-
-EcoPaste supports macOS and Windows only.
-
-Linux is not supported, and new code, dependencies, builds, and documentation
-should stay focused on macOS and Windows.
+[Upstream EcoPaste](https://github.com/EcoPasteHub/EcoPaste) has completed its
+NSGo rewrite and now releases for macOS only. EcoPaste-Next continues the
+original Tauri codebase. Changes to released storage, settings, or database
+contracts must include migrations or upgrade handling.
 
 ## Before You Change Code
 
