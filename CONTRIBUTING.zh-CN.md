@@ -65,6 +65,9 @@ pnpm install
 pnpm tauri dev
 ```
 
+如果已安装的 Tauri 版 EcoPaste 正在运行，调试版会先请求它正常退出，再启动。
+如果已安装版本不支持退出请求，请从系统托盘或菜单栏退出后重试。
+
 ### 构建
 
 ```bash

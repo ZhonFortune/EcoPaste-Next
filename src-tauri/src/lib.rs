@@ -5,6 +5,7 @@ mod clipboard;
 mod commands;
 mod core;
 mod db;
+mod dev_handoff;
 mod drag_out;
 mod i18n;
 #[cfg(target_os = "windows")]
@@ -24,6 +25,12 @@ use tauri::{Manager, WindowEvent};
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let context = tauri::generate_context!();
+    #[cfg(dev)]
+    if let Err(err) = dev_handoff::wait_for_release(context.config().identifier.as_str()) {
+        eprintln!("Could not start EcoPaste in development mode: {err:#}. Quit the running EcoPaste from its tray or menu bar, then retry.");
+        std::process::exit(1);
+    }
+
     #[cfg(target_os = "windows")]
     admin::handle_startup_auto_elevation(&context.config().identifier);
 
@@ -53,6 +60,13 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(
             |app_handle, argv, _cwd| {
+                if dev_handoff::is_exit_request(&argv) {
+                    if !cfg!(dev) {
+                        app_handle.exit(0);
+                    }
+                    return;
+                }
+
                 if let Some(path) = backup::backup_path_from_args(&argv) {
                     if let Err(err) = backup::emit_received_backup(
                         app_handle,

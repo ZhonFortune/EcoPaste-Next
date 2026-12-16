@@ -77,6 +77,10 @@ pnpm install
 pnpm tauri dev
 ```
 
+If the installed Tauri version of EcoPaste is running, the development app asks
+it to quit normally before starting. If the installed version does not support
+the request, quit it from the system tray or menu bar and retry.
+
 ### Build
 
 ```bash
