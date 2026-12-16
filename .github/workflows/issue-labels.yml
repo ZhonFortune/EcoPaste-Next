@@ -1,0 +1,40 @@
+name: Issue Labels
+
+"on":
+  issues:
+    types: [opened, edited]
+
+permissions:
+  issues: write
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            const labels = new Map([
+              ['bug', 'BUG'],
+              ['feat', 'Feature Request'],
+              ['feature request', 'Feature Request'],
+              ['enhancement', 'Enhancement'],
+              ['support', 'Support'],
+              ['question', 'Support'],
+            ]);
+
+            const { data: issue } = await github.rest.issues.get({
+              ...context.repo,
+              issue_number: context.issue.number,
+            });
+            const prefix = /^\[([^\]]+)\]/.exec(issue.title)?.[1]?.toLowerCase();
+            const label = labels.get(prefix);
+            if (!label || issue.labels.some((existing) => existing.name === label)) {
+              return;
+            }
+
+            await github.rest.issues.addLabels({
+              ...context.repo,
+              issue_number: issue.number,
+              labels: [label],
+            });
